@@ -18,16 +18,19 @@ struct EditableStringListSection: View {
     let rowStyle: RowStyle
     let accentColor: Color
     let darkSurfaceColor: Color
+    let quickActionLabel: String?
     @Binding var items: [String]
     var onBrowse: (() -> String?)?
     var onBrowseAction: (() -> Void)?
+    var onQuickAction: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.headline)
+                    Text(title.uppercased())
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
 
                     if let subtitle {
                         Text(subtitle)
@@ -48,6 +51,13 @@ struct EditableStringListSection: View {
                     }
                     .buttonStyle(.bordered)
 
+                    if let quickActionLabel, let onQuickAction {
+                        Button(quickActionLabel) {
+                            onQuickAction()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
                     if let onBrowse {
                         Button(browseLabel ?? "Browse") {
                             if let onBrowseAction {
@@ -65,7 +75,7 @@ struct EditableStringListSection: View {
                 Text(emptyMessage)
                     .font(.subheadline)
                     .foregroundStyle(.tertiary)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
             } else {
                 switch rowStyle {
                 case .plain:
@@ -74,22 +84,30 @@ struct EditableStringListSection: View {
                             HStack(alignment: .center, spacing: 12) {
                                 TextField(prompt, text: binding(for: index))
                                     .textFieldStyle(.plain)
-                                    .padding(8)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
-                                            .background(Color(nsColor: .textBackgroundColor).cornerRadius(6))
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(colorScheme == .dark ? darkSurfaceColor : Color(nsColor: .textBackgroundColor))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                                            )
                                     )
 
                                 Button {
                                     items.remove(at: index)
                                 } label: {
                                     Image(systemName: "xmark")
-                                        .fontWeight(.medium)
+                                        .font(.caption.weight(.semibold))
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.tertiary)
-                                .frame(width: 24)
+                                .frame(width: 26, height: 26)
+                                .background(
+                                    Circle()
+                                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045))
+                                )
                             }
                         }
                     }
@@ -176,13 +194,13 @@ struct EditableStringListSection: View {
 
     private var applicationRowFill: Color {
         colorScheme == .dark
-            ? darkSurfaceColor.opacity(0.92)
-            : accentColor.opacity(0.08)
+            ? darkSurfaceColor.opacity(0.9)
+            : accentColor.opacity(0.065)
     }
 
     private var applicationRowStroke: Color {
         colorScheme == .dark
-            ? accentColor.opacity(0.24)
-            : accentColor.opacity(0.14)
+            ? accentColor.opacity(0.18)
+            : accentColor.opacity(0.1)
     }
 }

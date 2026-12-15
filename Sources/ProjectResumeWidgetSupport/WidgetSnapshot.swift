@@ -21,7 +21,7 @@ public struct WidgetSnapshot: Codable, Equatable {
     public static var preview: WidgetSnapshot {
         WidgetSnapshot(
             generatedAt: .now,
-            accentTheme: .rose,
+            accentTheme: .angelicWhite,
             lastProject: WidgetProjectSnapshot.preview,
             favoriteProjects: [
                 WidgetProjectSnapshot.preview,

@@ -1,6 +1,6 @@
 # Widget Host Setup
 
-This app is already prepared for widget data and project deep links. The remaining work is to add a real macOS app host and WidgetKit extension in Xcode.
+This app is already prepared for widget data and project deep links. The repo already contains the shared app and widget code needed for the merged production setup.
 
 ## What Already Exists In The Package
 
@@ -35,9 +35,9 @@ Both support small, medium, and large sizes.
 
 ## Host App Setup In Xcode
 
-1. Create or migrate to an Xcode macOS app project that hosts the existing package.
-2. Add the package as a local package dependency if needed.
-3. Keep the current app target as the main executable.
+1. Use the repo-local Xcode macOS app project that hosts the existing package.
+2. Open `Project Resume Host/Project Resume Host.xcodeproj` and let Xcode resolve the local package dependency.
+3. Use the `Project Resume` target as the main executable.
 
 ## Add The Widget Target
 
@@ -53,7 +53,7 @@ Both support small, medium, and large sizes.
    - the main app target
    - the widget extension target
 2. Use the group id:
-   - `group.app-practice.Project-Resume-Host`
+   - `group.app-practice.Project-Resume`
    (or update `WidgetBridge.appGroupIdentifier` in both targets to match your own)
 3. Apply entitlements:
    - `WidgetHostTemplates/Config/ProjectResume.entitlements` to the main app target
@@ -99,9 +99,9 @@ for WidgetKit previews so the design can be built before the live target is full
 
 - App writes `widget-snapshot.json` to the shared app group container
 - Both widgets read the snapshot and render in all three sizes
-- Resume Last Project shows icon, name, notes, resources, and action pills
-- Favorite Projects shows starred projects with icons and deep links
+- Resume Last Project shows name, notes, resources, and action pills in a text-first layout
+- Favorite Projects shows starred projects with text-first rows and deep links
 - Clicking the launch pill opens the app and launches the correct project
 - Clicking the capture pill triggers session capture
 - Light and dark mode render correctly with accent theme colors
-- Liquid glass effect renders on macOS 26+
+- Widget shell renders correctly with the current solid, low-overhead production styling

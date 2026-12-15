@@ -5,6 +5,7 @@ public struct ProjectResumeScenes: Scene {
     @StateObject private var sessionTracker = SessionTracker()
     @StateObject private var settingsStore = AppSettingsStore()
     @StateObject private var sparkleUpdateService = SparkleUpdateService()
+    @StateObject private var nowPlayingService = NowPlayingService()
     private let launcher = ProjectLauncher()
     private let appController = AppController()
 
@@ -25,7 +26,8 @@ public struct ProjectResumeScenes: Scene {
                         store: store,
                         launcher: launcher,
                         settingsStore: settingsStore,
-                        sessionTracker: sessionTracker
+                        sessionTracker: sessionTracker,
+                        nowPlayingService: nowPlayingService
                     )
                     sparkleUpdateService.configure(feedDirectoryPath: settingsStore.betaUpdateDirectoryPath)
                 }
@@ -71,6 +73,7 @@ public struct ProjectResumeScenes: Scene {
                 Button("Toggle Quick Access (\(settingsStore.quickAccessShortcut.displayString))") {
                     appController.toggleQuickAccess()
                 }
+
             }
 
             CommandGroup(replacing: .appSettings) {
@@ -94,25 +97,22 @@ public struct ProjectResumeScenes: Scene {
         }
 
         MenuBarExtra {
-            ScrollView {
-                MenuBarProjectsView(
-                    store: store,
-                    launcher: launcher,
-                    appController: appController,
-                    settingsStore: settingsStore,
-                    sparkleUpdateService: sparkleUpdateService
-                )
-                .frame(minWidth: 360, idealWidth: 388, maxWidth: 420, alignment: .topLeading)
-            }
-            .frame(minWidth: 360, idealWidth: 388, maxWidth: 420,
-                   minHeight: 420, idealHeight: 500, maxHeight: 620,
-                   alignment: .topLeading)
+            MenuBarProjectsView(
+                store: store,
+                launcher: launcher,
+                appController: appController,
+                settingsStore: settingsStore,
+                sparkleUpdateService: sparkleUpdateService,
+                nowPlayingService: nowPlayingService
+            )
+            .fixedSize(horizontal: true, vertical: true)
             .task {
                 appController.configureIfNeeded(
                     store: store,
-                    launcher: launcher,
-                    settingsStore: settingsStore,
-                    sessionTracker: sessionTracker
+                        launcher: launcher,
+                        settingsStore: settingsStore,
+                        sessionTracker: sessionTracker,
+                        nowPlayingService: nowPlayingService
                 )
                 sparkleUpdateService.configure(feedDirectoryPath: settingsStore.betaUpdateDirectoryPath)
             }

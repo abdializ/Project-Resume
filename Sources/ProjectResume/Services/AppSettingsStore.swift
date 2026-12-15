@@ -5,6 +5,7 @@ import Foundation
 import SwiftUI
 
 enum AppAccentTheme: String, CaseIterable, Identifiable, Codable {
+    case angelicWhite
     case rose
     case sky
     case emerald
@@ -16,51 +17,58 @@ enum AppAccentTheme: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .rose: return "Rose"
-        case .sky: return "Sky"
-        case .emerald: return "Emerald"
-        case .amber: return "Amber"
-        case .violet: return "Violet"
-        case .graphite: return "Graphite"
+        case .angelicWhite: return "Porcelain"
+        case .rose: return "Rosewater"
+        case .sky: return "Lapis"
+        case .emerald: return "Oasis"
+        case .amber: return "Saffron"
+        case .violet: return "Amethyst"
+        case .graphite: return "Ink"
         }
     }
 
     var accentColor: Color {
         switch self {
+        case .angelicWhite:
+            return Color(red: 0.38, green: 0.38, blue: 0.36)
         case .rose:
-            return Color(red: 0.93, green: 0.38, blue: 0.46)
+            return Color(red: 0.72, green: 0.38, blue: 0.42)
         case .sky:
-            return Color(red: 0.28, green: 0.63, blue: 0.96)
+            return Color(red: 0.18, green: 0.40, blue: 0.60)
         case .emerald:
-            return Color(red: 0.19, green: 0.73, blue: 0.53)
+            return Color(red: 0.12, green: 0.42, blue: 0.33)
         case .amber:
-            return Color(red: 0.93, green: 0.66, blue: 0.21)
+            return Color(red: 0.68, green: 0.44, blue: 0.12)
         case .violet:
-            return Color(red: 0.57, green: 0.47, blue: 0.93)
+            return Color(red: 0.35, green: 0.27, blue: 0.52)
         case .graphite:
-            return Color(red: 0.49, green: 0.53, blue: 0.60)
+            return Color(red: 0.18, green: 0.20, blue: 0.23)
         }
     }
 
     var darkModeAccentColor: Color {
         switch self {
+        case .angelicWhite:
+            return Color(red: 0.78, green: 0.77, blue: 0.72)
         case .rose:
-            return Color(red: 0.72, green: 0.22, blue: 0.30)
+            return Color(red: 0.82, green: 0.52, blue: 0.55)
         case .sky:
-            return Color(red: 0.20, green: 0.46, blue: 0.78)
+            return Color(red: 0.38, green: 0.62, blue: 0.80)
         case .emerald:
-            return Color(red: 0.13, green: 0.55, blue: 0.39)
+            return Color(red: 0.34, green: 0.66, blue: 0.54)
         case .amber:
-            return Color(red: 0.73, green: 0.47, blue: 0.14)
+            return Color(red: 0.85, green: 0.63, blue: 0.31)
         case .violet:
-            return Color(red: 0.43, green: 0.34, blue: 0.76)
+            return Color(red: 0.58, green: 0.48, blue: 0.77)
         case .graphite:
-            return Color(red: 0.35, green: 0.39, blue: 0.46)
+            return Color(red: 0.60, green: 0.62, blue: 0.65)
         }
     }
 
     var darkModeCanvasColor: Color {
         switch self {
+        case .angelicWhite:
+            return Color(red: 0.055, green: 0.07, blue: 0.095)
         case .rose:
             return Color(red: 0.11, green: 0.055, blue: 0.065)
         case .sky:
@@ -78,6 +86,8 @@ enum AppAccentTheme: String, CaseIterable, Identifiable, Codable {
 
     var darkModeSurfaceColor: Color {
         switch self {
+        case .angelicWhite:
+            return Color(red: 0.085, green: 0.105, blue: 0.14)
         case .rose:
             return Color(red: 0.14, green: 0.075, blue: 0.085)
         case .sky:
@@ -100,9 +110,73 @@ enum AppAccentTheme: String, CaseIterable, Identifiable, Codable {
     func railTint(for colorScheme: ColorScheme) -> Color {
         switch colorScheme {
         case .dark:
-            return darkModeAccentColor.opacity(0.16)
+            return darkModeAccentColor.opacity(0.18)
         default:
-            return accentColor.opacity(0.08)
+            return accentColor.opacity(0.13)
+        }
+    }
+}
+
+enum AppPerformanceMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case batterySaver
+    case balanced
+    case smooth
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .batterySaver: return "Battery Saver"
+        case .balanced: return "Balanced"
+        case .smooth: return "Smooth"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .batterySaver:
+            return "Fewer background checks and shorter, calmer motion."
+        case .balanced:
+            return "Smooth notch motion with restrained battery and CPU use."
+        case .smooth:
+            return "More responsive media updates and the most fluid motion."
+        }
+    }
+
+    var motionDurationScale: Double {
+        switch self {
+        case .batterySaver: return 0.82
+        case .balanced: return 1.0
+        case .smooth: return 1.08
+        }
+    }
+
+    var dampingAdjustment: Double {
+        switch self {
+        case .batterySaver: return 0.055
+        case .balanced: return 0
+        case .smooth: return -0.015
+        }
+    }
+
+    var equalizerDurationScale: Double {
+        switch self {
+        case .batterySaver: return 1.45
+        case .balanced: return 1.0
+        case .smooth: return 0.82
+        }
+    }
+
+    func mediaPollingInterval(hasItem: Bool, isPlaying: Bool, sourcesEnabled: Bool) -> TimeInterval {
+        guard sourcesEnabled else { return self == .batterySaver ? 24 : 12 }
+
+        switch self {
+        case .batterySaver:
+            return isPlaying ? 8 : (hasItem ? 16 : 14)
+        case .balanced:
+            return isPlaying ? 4 : (hasItem ? 8 : 6)
+        case .smooth:
+            return isPlaying ? 2.5 : (hasItem ? 6 : 5)
         }
     }
 }
@@ -317,6 +391,48 @@ final class AppSettingsStore: ObservableObject {
         }
     }
 
+    @Published var hasCompletedOnboarding: Bool {
+        didSet {
+            UserDefaults.standard.set(hasCompletedOnboarding, forKey: Keys.hasCompletedOnboarding)
+        }
+    }
+
+    @Published var playOnboardingSound: Bool {
+        didSet {
+            UserDefaults.standard.set(playOnboardingSound, forKey: Keys.playOnboardingSound)
+        }
+    }
+
+    @Published var showAppleMusicInNotch: Bool {
+        didSet {
+            UserDefaults.standard.set(showAppleMusicInNotch, forKey: Keys.showAppleMusicInNotch)
+        }
+    }
+
+    @Published var showSpotifyInNotch: Bool {
+        didSet {
+            UserDefaults.standard.set(showSpotifyInNotch, forKey: Keys.showSpotifyInNotch)
+        }
+    }
+
+    @Published var showQuranInNotch: Bool {
+        didSet {
+            UserDefaults.standard.set(showQuranInNotch, forKey: Keys.showQuranInNotch)
+        }
+    }
+
+    @Published var showFocusStatusInNotch: Bool {
+        didSet {
+            UserDefaults.standard.set(showFocusStatusInNotch, forKey: Keys.showFocusStatusInNotch)
+        }
+    }
+
+    @Published var performanceMode: AppPerformanceMode {
+        didSet {
+            UserDefaults.standard.set(performanceMode.rawValue, forKey: Keys.performanceMode)
+        }
+    }
+
     var sessionRetentionDays: Int? {
         automaticallyDeleteCapturedSessions ? capturedSessionRetentionDays : nil
     }
@@ -328,7 +444,7 @@ final class AppSettingsStore: ObservableObject {
            let parsedTheme = AppAccentTheme(rawValue: storedTheme) {
             accentTheme = parsedTheme
         } else {
-            accentTheme = .rose
+            accentTheme = .angelicWhite
         }
 
         let storedKeyCode = defaults.object(forKey: Keys.quickAccessKeyCode) as? Int
@@ -370,16 +486,100 @@ final class AppSettingsStore: ObservableObject {
 
         if let storedDirectoryPath = defaults.string(forKey: Keys.betaUpdateDirectoryPath),
            !storedDirectoryPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            betaUpdateDirectoryPath = storedDirectoryPath
+            betaUpdateDirectoryPath = Self.resolveBetaUpdateDirectoryPath(from: storedDirectoryPath)
         } else {
             betaUpdateDirectoryPath = Self.defaultBetaUpdateDirectoryPath()
         }
+
+        if defaults.object(forKey: Keys.hasCompletedOnboarding) == nil {
+            hasCompletedOnboarding = false
+        } else {
+            hasCompletedOnboarding = defaults.bool(forKey: Keys.hasCompletedOnboarding)
+        }
+
+        if defaults.object(forKey: Keys.playOnboardingSound) == nil {
+            playOnboardingSound = true
+        } else {
+            playOnboardingSound = defaults.bool(forKey: Keys.playOnboardingSound)
+        }
+
+        if defaults.object(forKey: Keys.showAppleMusicInNotch) == nil {
+            showAppleMusicInNotch = true
+        } else {
+            showAppleMusicInNotch = defaults.bool(forKey: Keys.showAppleMusicInNotch)
+        }
+
+        if defaults.object(forKey: Keys.showSpotifyInNotch) == nil {
+            showSpotifyInNotch = true
+        } else {
+            showSpotifyInNotch = defaults.bool(forKey: Keys.showSpotifyInNotch)
+        }
+
+        if defaults.object(forKey: Keys.showQuranInNotch) == nil {
+            showQuranInNotch = true
+        } else {
+            showQuranInNotch = defaults.bool(forKey: Keys.showQuranInNotch)
+        }
+
+        if defaults.object(forKey: Keys.showFocusStatusInNotch) == nil {
+            showFocusStatusInNotch = true
+        } else {
+            showFocusStatusInNotch = defaults.bool(forKey: Keys.showFocusStatusInNotch)
+        }
+
+        if let storedMode = defaults.string(forKey: Keys.performanceMode),
+           let parsedMode = AppPerformanceMode(rawValue: storedMode) {
+            performanceMode = parsedMode
+        } else {
+            performanceMode = .balanced
+        }
+    }
+
+    var shouldShowOnboarding: Bool {
+        !hasCompletedOnboarding
+    }
+
+    func completeOnboarding() {
+        hasCompletedOnboarding = true
     }
 
     private static func defaultBetaUpdateDirectoryPath() -> String {
-        FileManager.default.homeDirectoryForCurrentUser
+        let fileManager = FileManager.default
+        let candidates = [
+            fileManager.homeDirectoryForCurrentUser
+                .appendingPathComponent("Documents/NewProject/dist", isDirectory: true),
+            fileManager.homeDirectoryForCurrentUser
+                .appendingPathComponent("Documents/New project/dist", isDirectory: true)
+        ]
+
+        for candidate in candidates where fileManager.fileExists(atPath: candidate.path) {
+            return candidate.path
+        }
+
+        return candidates[0].path
+    }
+
+    private static func resolveBetaUpdateDirectoryPath(from storedPath: String) -> String {
+        let trimmedPath = storedPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPath.isEmpty else {
+            return defaultBetaUpdateDirectoryPath()
+        }
+
+        let fileManager = FileManager.default
+        let standardizedStoredPath = URL(fileURLWithPath: trimmedPath).standardizedFileURL.path
+        let legacyPath = fileManager.homeDirectoryForCurrentUser
             .appendingPathComponent("Documents/New project/dist", isDirectory: true)
-            .path
+            .standardizedFileURL.path
+        let mergedPath = fileManager.homeDirectoryForCurrentUser
+            .appendingPathComponent("Documents/NewProject/dist", isDirectory: true)
+            .standardizedFileURL.path
+
+        if standardizedStoredPath == legacyPath,
+           fileManager.fileExists(atPath: mergedPath) {
+            return mergedPath
+        }
+
+        return standardizedStoredPath
     }
 }
 
@@ -392,4 +592,11 @@ private enum Keys {
     static let automaticallyDeleteCapturedSessions = "automaticallyDeleteCapturedSessions"
     static let capturedSessionRetentionDays = "capturedSessionRetentionDays"
     static let betaUpdateDirectoryPath = "betaUpdateDirectoryPath"
+    static let hasCompletedOnboarding = "hasCompletedOnboarding"
+    static let playOnboardingSound = "playOnboardingSound"
+    static let showAppleMusicInNotch = "showAppleMusicInNotch"
+    static let showSpotifyInNotch = "showSpotifyInNotch"
+    static let showQuranInNotch = "showQuranInNotch"
+    static let showFocusStatusInNotch = "showFocusStatusInNotch"
+    static let performanceMode = "performanceMode"
 }

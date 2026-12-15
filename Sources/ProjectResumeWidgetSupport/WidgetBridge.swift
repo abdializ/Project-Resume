@@ -1,7 +1,7 @@
 import Foundation
 
 public enum WidgetBridge {
-    public static let appGroupIdentifier: String? = "group.app-practice.Project-Resume-Host"
+    public static let appGroupIdentifier: String? = "group.app-practice.Project-Resume"
     public static let accentThemeDefaultsKey = "accentTheme"
 
     public static func manualAppGroupContainerURL(fileManager: FileManager = .default) -> URL? {
@@ -19,7 +19,7 @@ public enum WidgetBridge {
     public static func currentAccentTheme(defaults: UserDefaults = .standard) -> AppAccentTheme {
         guard let storedTheme = defaults.string(forKey: accentThemeDefaultsKey),
               let parsedTheme = AppAccentTheme(rawValue: storedTheme) else {
-            return .rose
+            return .angelicWhite
         }
 
         return parsedTheme

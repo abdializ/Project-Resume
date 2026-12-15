@@ -12,7 +12,7 @@ final class QuickAccessPanelController {
         sessionTracker: SessionTracker
     ) {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 520),
             styleMask: [.titled, .fullSizeContentView, .utilityWindow],
             backing: .buffered,
             defer: false

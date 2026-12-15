@@ -33,6 +33,10 @@ let package = Package(
             path: "Sources/ProjectResume",
             resources: [
                 .process("Resources")
+            ],
+            linkerSettings: [
+                .linkedLibrary("sqlite3"),
+                .linkedFramework("Contacts")
             ]
         ),
         .target(

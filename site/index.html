@@ -3,243 +3,200 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Project Resume | Resume Work Without Rebuilding Context</title>
+  <title>Project Resume | Workspace memory for macOS</title>
   <meta
     name="description"
-    content="Project Resume is a modern macOS workspace launcher that saves apps, links, commands, and notes so you can jump back into work instantly."
+    content="Project Resume is a local-first macOS product for saving working context: apps, links, notes, folders, and session state, so you can reopen work without rebuilding momentum."
   >
   <link rel="icon" type="image/svg+xml" href="./assets/favicon-menu.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap"
-    rel="stylesheet"
-  >
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="page-shell">
+  <div class="site-shell">
     <header class="topbar">
       <a class="brand" href="#top" aria-label="Project Resume home">
         <img src="./assets/project-resume-mark.svg" alt="Project Resume logo">
-        <span>Project Resume</span>
+        <div class="brand-copy">
+          <span class="brand-name">Project Resume</span>
+          <span class="brand-meta">by Dovrel &amp; Company Studios</span>
+        </div>
       </a>
 
       <nav class="topnav" aria-label="Primary">
-        <a href="#problem">Problem</a>
-        <a href="#value">Value</a>
-        <a href="#proof">Proof</a>
+        <a href="#product">Product</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#principles">Principles</a>
       </nav>
     </header>
 
     <main id="top">
       <section class="hero">
         <div class="hero-copy">
-          <div class="eyebrow">
-            <span class="eyebrow-dot"></span>
-            workspace memory for macOS
-          </div>
-
+          <p class="eyebrow">A product by Dovrel &amp; Company Studios</p>
           <h1>
-            Pick up exactly
-            <span>where work left off.</span>
+            A macOS product for
+            <span>reopening work with context.</span>
           </h1>
-
           <p class="hero-body">
-            Project Resume is for people who repeatedly return to the same work and lose time
-            rebuilding context. It saves the real shape of a project session: apps, links,
-            commands, notes, launch context, and a fast quick-access surface you can trigger
-            anytime from anywhere on your Mac.
+            Project Resume stores the real shape of a working session:
+            apps, links, notes, folder context, and what matters next.
+            Instead of rebuilding your setup from memory, you return to it in one step.
           </p>
 
           <div class="hero-actions">
-            <a class="primary-button" href="#launch">Coming to Mac Soon</a>
-            <a class="secondary-button" href="https://github.com/abdializ/Project-Resume">View Project</a>
+            <a class="primary-button" href="#product">See the product</a>
+            <a class="secondary-button" href="https://github.com/abdializ/Project-Resume">Open repository</a>
           </div>
 
-          <div class="launch-note" id="launch">
-            Public Mac release is being prepared now.
-            Distribution timing depends on Apple Developer approval,
-            signing, and notarization for the first clean public build.
+          <div class="hero-facts">
+            <div class="fact">
+              <span class="fact-label">Platform</span>
+              <strong>macOS</strong>
+            </div>
+            <div class="fact">
+              <span class="fact-label">Status</span>
+              <strong>Built and running</strong>
+            </div>
+            <div class="fact">
+              <span class="fact-label">Data model</span>
+              <strong>Local-first</strong>
+            </div>
           </div>
         </div>
 
-        <div class="hero-visual">
-          <div class="hero-glow hero-glow-one"></div>
-          <div class="hero-glow hero-glow-two"></div>
-          <figure class="hero-screenshot">
-            <img
-              src="./assets/project-resume-mainview.png"
-              alt="Project Resume main window showing saved projects, launch setup, notes, and workspace links"
-            >
-          </figure>
+        <figure class="hero-visual">
+          <img
+            src="./assets/project-resume-mainview.jpg"
+            alt="Project Resume main window showing saved projects, launch setup, notes, and workspace links"
+            width="2048"
+            height="1536"
+          >
+        </figure>
+      </section>
+
+      <section class="intro-strip" id="product">
+        <div class="intro-card">
+          <span class="section-label">What it is</span>
+          <p>
+            Project Resume is not a note app, bookmark manager, or generic launcher.
+            It is a workspace memory tool for people who return to recurring environments and want that setup ready again.
+          </p>
+        </div>
+        <div class="intro-card">
+          <span class="section-label">What it solves</span>
+          <p>
+            Most lost time happens before work starts:
+            reopening apps, finding the right links, remembering the last note, and rebuilding the working surface.
+          </p>
+        </div>
+        <div class="intro-card">
+          <span class="section-label">What makes it useful</span>
+          <p>
+            Save the environment once. Reopen it later without reconstructing your momentum from scratch.
+          </p>
         </div>
       </section>
 
-      <section class="summary-strip" id="problem" aria-label="Core value">
-        <div class="summary-item">
-          <span class="summary-label">The problem</span>
-          <strong>Work does not usually restart from one file. It restarts from a full environment.</strong>
-        </div>
-        <div class="summary-item">
-          <span class="summary-label">Who it helps</span>
-          <strong>Students, developers, researchers, and operators who return to the same setups every day.</strong>
-        </div>
-        <div class="summary-item">
-          <span class="summary-label">The solution</span>
-          <strong>Save the setup once. Resume it in one action later.</strong>
-        </div>
-      </section>
-
-      <section class="feature-section" id="value">
+      <section class="feature-block">
         <div class="section-heading">
-          <span class="section-kicker">Why it matters</span>
-          <h2>Your project is not just a folder or a tab.</h2>
-          <p>
-            Most tools bring you back to content. Project Resume brings you back to working
-            momentum by reopening the environment around the work.
-          </p>
+          <span class="section-label">Product</span>
+          <h2>Built around real working behavior.</h2>
         </div>
 
-        <div class="feature-lines">
-          <article class="feature-line">
-            <h3>Capture a session that already exists.</h3>
-            <p>Turn active work into a reusable launch state instead of rebuilding it tomorrow.</p>
+        <div class="feature-list">
+          <article class="feature-row">
+            <h3>Capture a session that already exists</h3>
+            <p>Turn active work on your Mac into a reusable project state instead of manually rebuilding it later.</p>
           </article>
-          <article class="feature-line">
-            <h3>Trigger Quick Access from anywhere.</h3>
-            <p>Open a centered command space at any time to resume the last project, save a session, or jump straight into a workspace.</p>
+          <article class="feature-row">
+            <h3>Resume the last project fast</h3>
+            <p>Use the main app, widgets, or quick surfaces to reopen a saved working context without hunting through windows or tabs.</p>
           </article>
-          <article class="feature-line">
-            <h3>Store the important context, not noise.</h3>
-            <p>Apps, web links, commands, folder, and the note that tells you what matters next.</p>
+          <article class="feature-row">
+            <h3>Store what matters next</h3>
+            <p>Save links, notes, folders, and app context in one place so the project still makes sense when you come back.</p>
           </article>
-          <article class="feature-line">
-            <h3>Make the app feel like yours.</h3>
-            <p>Choose from multiple appearance themes so the workspace fits your taste instead of forcing one fixed visual style.</p>
-          </article>
-          <article class="feature-line">
-            <h3>Reopen work without mental reset time.</h3>
-            <p>Less tab hunting, less remembering, more immediate momentum.</p>
-          </article>
-          <article class="feature-line">
-            <h3>Private by design and local to your machine.</h3>
-            <p>Your project data stays on-device. Project Resume is built around local storage, lightweight references, and a privacy-first workflow.</p>
+          <article class="feature-row">
+            <h3>Keep it local to the machine</h3>
+            <p>Project Resume is designed around local storage and direct utility, not a cloud-first workflow or collaborative overhead.</p>
           </article>
         </div>
       </section>
 
-      <section class="difference-section">
-        <div class="section-heading narrow">
-          <span class="section-kicker">What makes it different</span>
-          <h2>More than a launcher. More useful than a note.</h2>
-        </div>
-
-        <div class="difference-lines">
-          <div class="difference-line">
-            <span>01</span>
-            <p>It captures a real session instead of asking the user to rebuild it manually from scratch.</p>
-          </div>
-          <div class="difference-line">
-            <span>02</span>
-            <p>It works across multiple surfaces: main app, menu bar, widgets, and a Quick Access panel triggered from anywhere.</p>
-          </div>
-          <div class="difference-line">
-            <span>03</span>
-            <p>It stays intentionally local-first and lightweight, which makes the value immediate instead of enterprise-heavy.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="showcase-section">
+      <section class="showcase" id="workflow">
         <div class="showcase-copy">
-          <span class="section-kicker">Quick Access</span>
-          <h2>Open the app from anywhere.</h2>
+          <span class="section-label">Quick Access</span>
+          <h2>Reach the product from anywhere.</h2>
           <p>
-            Quick Access acts like a lightweight command space for your work. Trigger it from
-            anywhere on macOS, search your saved projects instantly, save a new session, resume
-            the last workspace, or jump into settings without breaking focus.
+            A centered quick-access surface lets you search projects, save a session, resume the last workspace,
+            or jump into settings without leaving the work already in front of you.
           </p>
         </div>
-
         <figure class="showcase-shot">
           <img
-            src="./assets/project-resume-quick-access.png"
+            src="./assets/project-resume-quick-access.jpg"
             alt="Project Resume Quick Access panel with search, workspace actions, and saved projects"
+            width="1310"
+            height="1300"
+            loading="lazy"
           >
         </figure>
       </section>
 
-      <section class="flow-section" id="flow">
-        <div class="section-heading narrow">
-          <span class="section-kicker">How it works</span>
-          <h2>A simple loop for serious work.</h2>
-        </div>
-
-        <div class="flow-grid">
-          <article class="flow-step">
-            <span class="flow-number">01</span>
-            <h3>Create or capture</h3>
-            <p>Start clean or save the session that is already open.</p>
-          </article>
-          <article class="flow-step">
-            <span class="flow-number">02</span>
-            <h3>Save the setup</h3>
-            <p>Keep the folder, apps, links, commands, and note in one place.</p>
-          </article>
-          <article class="flow-step">
-            <span class="flow-number">03</span>
-            <h3>Resume instantly</h3>
-            <p>Return later and reopen your working state without reconstructing it.</p>
-          </article>
-        </div>
-      </section>
-
-      <section class="showcase-section showcase-section-reverse">
+      <section class="showcase showcase-reverse">
         <figure class="showcase-shot">
           <img
-            src="./assets/project-resume-appearance.png"
+            src="./assets/project-resume-appearance.jpg"
             alt="Project Resume appearance settings showing multiple accent themes"
+            width="2048"
+            height="1536"
+            loading="lazy"
           >
         </figure>
-
         <div class="showcase-copy">
-          <span class="section-kicker">Appearance</span>
-          <h2>Different looks, same calm product.</h2>
+          <span class="section-label">Appearance</span>
+          <h2>Minimal by default, adjustable by the user.</h2>
           <p>
-            Project Resume supports multiple appearance themes so the workspace can feel personal
-            without losing its minimal design language. The visual system stays quiet, clean, and
-            native while still giving users choice.
+            The interface stays restrained and focused, but users can still choose from different appearance accents
+            so the product feels personal without losing clarity.
           </p>
         </div>
       </section>
 
-      <section class="proof-section" id="proof">
+      <section class="principles" id="principles">
         <div class="section-heading narrow">
-          <span class="section-kicker">Execution</span>
-          <h2>Built and working now.</h2>
-          <p>
-            This is not a concept page. The current build already works across the core workflow
-            and is being prepared for public Mac distribution.
-          </p>
+          <span class="section-label">Principles</span>
+          <h2>What the product stands on.</h2>
         </div>
 
-        <div class="proof-lines">
-          <div class="proof-line"><strong>Session capture</strong><span>Generate a reusable project from the work already open on your Mac.</span></div>
-          <div class="proof-line"><strong>Quick Access</strong><span>Trigger the app from anywhere to resume projects, save sessions, or jump into settings.</span></div>
-          <div class="proof-line"><strong>Themes</strong><span>Choose different appearance accents while keeping the interface calm and minimal.</span></div>
-          <div class="proof-line"><strong>Widgets and menu bar</strong><span>Keep the current project close without reopening the full app.</span></div>
-          <div class="proof-line"><strong>Local-first privacy</strong><span>Project data stays on your machine instead of being pushed into another cloud workflow.</span></div>
+        <div class="principle-grid">
+          <article class="principle-card">
+            <h3>True utility</h3>
+            <p>Designed for returning to actual work, not just organizing information.</p>
+          </article>
+          <article class="principle-card">
+            <h3>Local-first privacy</h3>
+            <p>Project data stays on the machine instead of being forced into a remote workflow.</p>
+          </article>
+          <article class="principle-card">
+            <h3>Quiet interface</h3>
+            <p>Minimal surfaces, direct actions, and a product language that stays out of the way.</p>
+          </article>
+          <article class="principle-card">
+            <h3>Native macOS feel</h3>
+            <p>Built to feel like a real desktop product rather than a browser app wrapped in a shell.</p>
+          </article>
         </div>
       </section>
 
-      <section class="closing-section">
-        <div class="closing-panel">
-          <span class="section-kicker">Project Resume</span>
-          <h2>A calmer, faster way back into work.</h2>
+      <section class="studio-section">
+        <div class="studio-panel">
+          <span class="section-label">Dovrel &amp; Company Studios</span>
+          <h2>Project Resume is presented as a real product, not a concept mockup.</h2>
           <p>
-            The product is already functional, polished, and demo-ready end to end.
-            Public Mac availability is the final packaging step.
+            The current build is functional and already demonstrates the core workflow:
+            save context, resume work, and keep the product private and fast on macOS.
+            Public release timing depends on Apple signing and distribution readiness.
           </p>
         </div>
       </section>

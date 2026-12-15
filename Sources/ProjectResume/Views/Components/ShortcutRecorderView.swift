@@ -52,6 +52,10 @@ final class ShortcutRecorderButton: NSButton {
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        removeEventMonitor()
+    }
+
     @objc private func startRecording() {
         isRecording = true
         installEventMonitorIfNeeded()

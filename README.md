@@ -74,19 +74,33 @@ ProjectResume/
 
 ## Run locally in Xcode
 
+The production app now runs through the Xcode host project so the widget and the main app stay in one real macOS app bundle.
+
 1. Install full Xcode 15 or newer and make sure the active developer directory points to Xcode, not Command Line Tools.
-2. Open `Package.swift` in Xcode.
-3. Let Xcode resolve the local package and create the `ProjectResume` run target.
-4. Select the `ProjectResume` scheme and run it on **My Mac**.
-5. On first launch, macOS may ask for Automation permission so the app can send commands to Terminal and read Safari or Chrome tabs during session capture.
+2. Open the host project:
+   - `./Project Resume Host/Project Resume Host.xcodeproj`
+3. Let Xcode resolve the local `NewProject` package dependency.
+4. Select the `Project Resume` scheme on **My Mac**.
+5. Run it. The built app product is now `Project Resume.app`.
+6. On first launch, macOS may ask for Automation permission so the app can send commands to Terminal and read Safari or Chromium-family tabs during session capture.
+
+The old standalone package executable remains only as a legacy development entry point. The Xcode app bundle is now the real merged app workflow for production and packaging.
+
+## Design system
+
+For UI polish and future design decisions, use:
+
+- `docs/design-system.md`
+
+That document defines the app’s visual tone, spacing, typography, color behavior, widget rules, onboarding direction, and component principles.
 
 ## Build a beta app bundle
 
-You can package the current Swift package into a standalone beta app without converting it to a full `.xcodeproj`.
+The beta packaging flow now builds the merged Xcode app bundle and then stages a distributable beta copy.
 
 1. From Terminal, go to the project root.
 2. Run `./scripts/build_beta_app.sh`
-3. The script will create:
+3. The script will build the `Project Resume` Xcode scheme in Release and create:
    - `dist/Project Resume Beta.app`
    - `dist/Project-Resume-Beta.zip`
    - `dist/appcast.xml`
@@ -95,10 +109,9 @@ You can package the current Swift package into a standalone beta app without con
 
 The beta bundle uses:
 
-- bundle identifier: `com.projectresume.beta`
-- display name: `Project Resume Beta`
-- an `.icns` app icon generated from the existing icon set
-- ad hoc signing so the bundle behaves like a normal local app build
+- display folder name: `Project Resume Beta.app`
+- the merged `Project Resume` app and widget extension from the Xcode host project
+- ad hoc re-signing after beta metadata is staged
 - a Sparkle appcast feed for in-app update checks
 
 If you want a custom version number, run:

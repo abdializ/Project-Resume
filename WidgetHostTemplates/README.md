@@ -13,10 +13,10 @@ These files are ready to be added to a real Xcode macOS app host and WidgetKit e
 ## Widgets
 
 ### Resume Last Project
-Quickly jump back into your most recently launched project. Shows the project icon, name, notes, resource breakdown, and launch/capture actions. Available in small, medium, and large.
+Quickly jump back into your most recently launched project. Shows the project name, note preview, resource breakdown, and launch/capture actions in a text-first layout. Available in small, medium, and large.
 
 ### Favorite Projects
-Quick access to your starred projects from the desktop. Shows favorite projects with icons, names, and tap-to-open deep links. Available in small, medium, and large.
+Quick access to your starred projects from the desktop. Shows favorite projects with text-first rows, names, and tap-to-open deep links. Available in small, medium, and large.
 
 ## Use In Xcode
 
@@ -36,7 +36,7 @@ Quick access to your starred projects from the desktop. Shows favorite projects 
 
 The widgets will:
 - Read the shared widget snapshot from the app group container
-- Render beautiful themed cards with project icons and resource breakdowns
+- Render themed text-first cards with resource breakdowns
 - Deep-link into the app to open or capture projects
 - Support light and dark mode with accent theme colors
-- Use liquid glass effects on macOS 26+
+- Use the current solid, low-overhead production shell styling

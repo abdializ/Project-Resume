@@ -10,20 +10,20 @@ struct QuickAccessPanelView: View {
     let onClose: () -> Void
 
     @State private var query = ""
-    @State private var statusMessage = "Search a project or save a fresh session snapshot."
+    @State private var statusMessage: String?
 
-    private var appAccentColor: Color {
+    private var accent: Color {
         settingsStore.accentTheme.resolvedAccentColor(for: colorScheme)
     }
 
-    private var darkSurfaceColor: Color {
-        settingsStore.accentTheme.darkModeSurfaceColor
+    private var feedbackAnimation: Animation {
+        .easeInOut(duration: 0.16 * settingsStore.performanceMode.motionDurationScale)
     }
 
     private var filteredProjects: [Project] {
         let normalizedQuery = query.trimmed
         guard !normalizedQuery.isEmpty else {
-            return Array(store.projects.prefix(8))
+            return Array(store.projects.prefix(10))
         }
 
         return store.projects.filter { project in
@@ -33,100 +33,68 @@ struct QuickAccessPanelView: View {
         }
     }
 
-    private var resultSummary: String {
-        let count = filteredProjects.count
-        return count == 1 ? "1 workspace" : "\(count) workspaces"
-    }
-
-    private var favoriteProjects: [Project] {
-        Array(store.favoriteProjects.prefix(4))
-    }
-
-    private var recentProjects: [Project] {
-        Array(store.recentProjects.filter { !$0.isFavorite }.prefix(4))
-    }
-
-    private var libraryProjects: [Project] {
-        let featuredIDs = Set(favoriteProjects.map(\.id) + recentProjects.map(\.id))
-        return Array(store.projects.filter { !featuredIDs.contains($0.id) }.prefix(8))
-    }
-
-    private var retentionSummary: String {
-        if let days = settingsStore.sessionRetentionDays {
-            return "Auto-clear session snapshots after \(days) day\(days == 1 ? "" : "s")"
-        }
-
-        return "Keep session snapshots until you delete them"
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             header
             searchField
-            quickActions
-            projectResults
-            footer
-        }
-        .padding(22)
-        .frame(width: 560, height: 620, alignment: .topLeading)
-        .tint(appAccentColor)
-        .background(
-            ZStack {
-                GlassSidebarBackground(material: .sidebar)
 
-                Rectangle()
-                    .fill(panelToneOverlay)
-
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .opacity(colorScheme == .dark ? 0.11 : 0.045)
+            if query.isEmpty, let project = store.lastLaunchedProject {
+                resumeCard(project)
             }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+
+            projectList
+            bottomBar
+        }
+        .padding(16)
+        .frame(width: 440, height: 480, alignment: .topLeading)
+        .tint(accent)
+        .background(panelBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.025 : 0.015), lineWidth: 0.6)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05), lineWidth: 0.7)
         )
         .onAppear {
             query = ""
+            statusMessage = nil
         }
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Quick Access")
-                    .font(.system(size: 24, weight: .semibold))
+        HStack(spacing: 10) {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(accent)
 
-                Text("Launch a workspace, start a fresh session snapshot, or adjust retention without leaving what you are doing.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Quick Access")
+                .font(.system(size: 18, weight: .semibold))
 
             Spacer()
 
-            VStack(alignment: .trailing, spacing: 8) {
-                Text(settingsStore.quickAccessShortcut.displayString)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(fieldFill))
+            Text(settingsStore.quickAccessShortcut.displayString)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary)
 
-                retentionMenu
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.primary.opacity(0.07)))
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
         }
     }
 
     private var searchField: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 9) {
             Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
 
-            TextField("Search projects, notes, or descriptions", text: $query)
+            TextField("Search projects", text: $query)
                 .textFieldStyle(.plain)
-                .font(.body)
+                .font(.system(size: 13))
 
             if !query.isEmpty {
                 Button {
@@ -138,304 +106,183 @@ struct QuickAccessPanelView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(fieldFill)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(controlFill)
         )
     }
 
-    private var quickActions: some View {
-        HStack(spacing: 12) {
-            quickActionButton(
-                title: "Save Session",
-                subtitle: "Create a snapshot now",
-                systemImage: "clock.badge.checkmark"
-            ) {
-                saveCurrentSession()
-            }
+    private func resumeCard(_ project: Project) -> some View {
+        Button {
+            launch(project)
+        } label: {
+            HStack(spacing: 11) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(accent))
 
-            quickActionButton(
-                title: "New Project",
-                subtitle: "Open the full editor",
-                systemImage: "square.and.pencil"
-            ) {
-                showNewProjectEditor()
-            }
-
-            quickActionButton(
-                title: "Resume Last",
-                subtitle: store.lastLaunchedProject?.name ?? "Nothing launched yet",
-                systemImage: "arrow.clockwise"
-            ) {
-                if let project = store.lastLaunchedProject {
-                    launch(project)
-                } else {
-                    statusMessage = "Launch a project once to make it available here."
-                }
-            }
-
-            if #available(macOS 14.0, *) {
-                quickActionButton(
-                    title: "Settings",
-                    subtitle: "Shortcut and retention",
-                    systemImage: "gearshape"
-                ) {
-                    showEmbeddedSettings()
-                }
-            } else {
-                quickActionButton(
-                    title: "Settings",
-                    subtitle: "Shortcut and retention",
-                    systemImage: "gearshape"
-                ) {
-                    showEmbeddedSettings()
-                }
-            }
-        }
-    }
-
-    private var projectResults: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Saved Workspaces")
-                        .font(.headline)
-
-                    Text(resultSummary)
-                        .font(.caption)
+                    Text("Resume last")
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
+
+                    Text(project.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                 }
 
                 Spacer()
 
-                Text(statusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.trailing)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
             }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(accent.opacity(colorScheme == .dark ? 0.12 : 0.09))
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var projectList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(query.isEmpty ? "Projects" : "Results")
+                    .font(.system(size: 11, weight: .semibold))
+
+                Spacer()
+
+                Text("\(filteredProjects.count)")
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 2)
 
             if filteredProjects.isEmpty {
-                EmptyStateView(
-                    title: "No Matching Projects",
-                    systemImage: "magnifyingglass",
-                    message: query.isEmpty ? "Save a project and it will appear here." : "Try a different project name, note, or description."
-                )
+                VStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.tertiary)
+
+                    Text("No matching projects")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if query.isEmpty {
-                            if !favoriteProjects.isEmpty {
-                                projectSection("Favorites", projects: favoriteProjects)
-                            }
-
-                            if !recentProjects.isEmpty {
-                                projectSection("Recent", projects: recentProjects)
-                            }
-
-                            if !libraryProjects.isEmpty {
-                                projectSection(favoriteProjects.isEmpty && recentProjects.isEmpty ? "Projects" : "Library", projects: libraryProjects)
-                            }
-                        } else {
-                            projectSection("Matches", projects: filteredProjects)
+                    LazyVStack(spacing: 4) {
+                        ForEach(filteredProjects) { project in
+                            projectRow(project)
                         }
                     }
                 }
             }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(sectionFill)
-        )
-    }
-
-    private var footer: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(retentionSummary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
-            Button("Dismiss", action: onClose)
-                .buttonStyle(.bordered)
-        }
-    }
-
-    private var retentionMenu: some View {
-        Menu {
-            Button("Keep Forever") {
-                settingsStore.automaticallyDeleteCapturedSessions = false
-            }
-
-            Divider()
-
-            retentionOption(days: 1)
-            retentionOption(days: 3)
-            retentionOption(days: 7)
-            retentionOption(days: 14)
-            retentionOption(days: 30)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "timer")
-                Text(settingsStore.sessionRetentionDays.map { "\($0)d retention" } ?? "Keep sessions")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(fieldFill))
-        }
-        .menuStyle(.borderlessButton)
-    }
-
-    private func retentionOption(days: Int) -> some View {
-        Button(days == 1 ? "Delete after 1 day" : "Delete after \(days) days") {
-            settingsStore.automaticallyDeleteCapturedSessions = true
-            settingsStore.capturedSessionRetentionDays = days
-            statusMessage = "Session retention set to \(days) day\(days == 1 ? "" : "s")."
-        }
-    }
-
-    private func quickActionButton(
-        title: String,
-        subtitle: String,
-        systemImage: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            quickActionLabel(title: title, subtitle: subtitle, systemImage: systemImage)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func quickActionLabel(title: String, subtitle: String, systemImage: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(.secondary)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(cardFill)
-        )
     }
 
     private func projectRow(_ project: Project) -> some View {
         Button {
             launch(project)
         } label: {
-            HStack(spacing: 12) {
-                projectRowIcon(for: project)
+            HStack(spacing: 10) {
+                ProjectBadgeView(project: project, accentColor: accent, size: 30)
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(project.name)
-                        .font(.subheadline.weight(.medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(1)
 
-                    Text(project.projectDescription.nilIfBlank ?? project.folderPath.nilIfBlank ?? "Quick launch project")
-                        .font(.caption)
+                    Text(project.projectDescription.nilIfBlank ?? project.folderPath.nilIfBlank ?? "Project workspace")
+                        .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    HStack(spacing: 8) {
-                        compactMetaTag("\(project.apps.normalizedEntries().count) apps")
-                        compactMetaTag("\(project.urls.normalizedEntries().count) links")
-                        if project.sessionCapturedAt != nil {
-                            compactMetaTag("session")
-                        }
-                        if project.isFavorite {
-                            compactMetaTag("favorite")
-                        }
-                    }
+                        .lineLimit(1)
                 }
 
-                HStack(spacing: 8) {
-                    selectiveLaunchMenu(for: project)
+                Spacer()
 
-                    Image(systemName: "arrow.up.forward")
-                        .foregroundStyle(.secondary)
-                }
+                Image(systemName: "play.fill")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.tertiary)
             }
-            .padding(14)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(cardFill)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.045 : 0.028))
             )
         }
         .buttonStyle(.plain)
     }
 
-    private func selectiveLaunchMenu(for project: Project) -> some View {
-        Menu {
-            ForEach(ProjectLaunchMode.allCases) { mode in
-                Button {
-                    launch(project, mode: mode)
-                } label: {
-                    Label(mode.title, systemImage: mode.systemImage)
-                }
+    private var bottomBar: some View {
+        HStack(spacing: 8) {
+            bottomAction("Capture", icon: "camera.viewfinder") {
+                saveCurrentSession()
             }
-        } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
-                .background(
-                    Circle()
-                        .fill(fieldFill)
-                )
+
+            bottomAction("New", icon: "plus") {
+                showNewProjectEditor()
+            }
+
+            if let statusMessage {
+                Text(statusMessage)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .transition(.opacity)
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                showEmbeddedSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 11, weight: .medium))
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Settings")
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+    }
+
+    private func bottomAction(
+        _ title: String,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 10.5, weight: .medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(controlFill))
+        }
         .buttonStyle(.plain)
     }
 
-    private func projectSection(_ title: String, projects: [Project]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-                .padding(.horizontal, 2)
-
-            VStack(spacing: 8) {
-                ForEach(projects) { project in
-                    projectRow(project)
-                }
-            }
-        }
-    }
-
-    private func launch(_ project: Project, mode: ProjectLaunchMode = .everything) {
+    private func launch(_ project: Project) {
         Task {
-            let result = await launcher.launch(project, mode: mode)
+            let result = await launcher.launch(project)
             store.recordLaunch(of: project)
 
             if result.hasWarnings {
-                statusMessage = result.warnings.first ?? "Launched with warnings."
-            } else {
-                statusMessage = mode == .everything ? "Launched \(project.name)." : "Launched \(mode.title.lowercased()) for \(project.name)."
-            }
-
-            if settingsStore.closeQuickAccessAfterLaunch {
+                withAnimation(feedbackAnimation) {
+                    statusMessage = result.warnings.first ?? "Launched with warnings"
+                }
+            } else if settingsStore.closeQuickAccessAfterLaunch {
                 onClose()
             }
         }
@@ -452,11 +299,8 @@ struct QuickAccessPanelView: View {
         }
 
         store.add(project)
-
-        if let days = settingsStore.sessionRetentionDays {
-            statusMessage = "Saved a session snapshot. It will auto-clear after \(days) day\(days == 1 ? "" : "s")."
-        } else {
-            statusMessage = "Saved a session snapshot."
+        withAnimation(feedbackAnimation) {
+            statusMessage = "Session saved"
         }
     }
 
@@ -474,92 +318,14 @@ struct QuickAccessPanelView: View {
         onClose()
     }
 
-    private func projectRowIcon(for project: Project) -> some View {
-        ProjectBadgeView(
-            project: project,
-            accentColor: appAccentColor,
-            size: 42
-        )
-    }
-
-    private func compactMetaTag(_ text: String) -> some View {
-        Text(text)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(fieldFill)
-            )
-    }
-
-    private var panelToneOverlay: Color {
-        colorScheme == .dark
-            ? darkSurfaceColor.opacity(0.58)
-            : settingsStore.accentTheme.accentColor.opacity(0.07)
-    }
-
-    private var fieldFill: Color {
-        colorScheme == .dark
-            ? darkSurfaceColor.opacity(0.92)
-            : Color.white.opacity(0.56)
-    }
-
-    private var cardFill: Color {
-        colorScheme == .dark
-            ? darkSurfaceColor.opacity(0.84)
-            : Color.white.opacity(0.48)
-    }
-
-    private var sectionFill: Color {
-        colorScheme == .dark
-            ? darkSurfaceColor.opacity(0.80)
-            : Color.white.opacity(0.40)
-    }
-
-    private func applicationIcon(for entry: String?, size: CGFloat) -> AnyView? {
-        guard let entry else {
-            return nil
+    private var panelBackground: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Rectangle().fill(colorScheme == .dark ? Color(white: 0.055).opacity(0.93) : Color.white.opacity(0.72))
         }
+    }
 
-        let trimmedEntry = entry.trimmed
-        guard !trimmedEntry.isEmpty else {
-            return nil
-        }
-
-        let appURL: URL?
-        if trimmedEntry.hasPrefix("/") || trimmedEntry.hasPrefix("~") {
-            let candidate = URL(fileURLWithPath: trimmedEntry.expandedPath)
-            appURL = FileManager.default.fileExists(atPath: candidate.path) ? candidate : nil
-        } else if trimmedEntry.contains(".") {
-            appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: trimmedEntry)
-        } else {
-            let searchNames = trimmedEntry.hasSuffix(".app") ? [trimmedEntry] : [trimmedEntry, "\(trimmedEntry).app"]
-            let roots = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", "~/Applications"]
-            appURL = roots.lazy
-                .compactMap { root -> URL? in
-                    let rootURL = URL(fileURLWithPath: root.expandedPath, isDirectory: true)
-                    return searchNames
-                        .map { rootURL.appendingPathComponent($0, isDirectory: true) }
-                        .first(where: { FileManager.default.fileExists(atPath: $0.path) })
-                }
-                .first
-        }
-
-        guard let appURL else {
-            return nil
-        }
-
-        let icon = NSWorkspace.shared.icon(forFile: appURL.path)
-        icon.size = NSSize(width: size * 2, height: size * 2)
-
-        return AnyView(
-            Image(nsImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        )
+    private var controlFill: Color {
+        Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.045)
     }
 }

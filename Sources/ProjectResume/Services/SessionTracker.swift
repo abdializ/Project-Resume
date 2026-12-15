@@ -57,6 +57,7 @@ final class SessionTracker: NSObject, ObservableObject {
 
     deinit {
         notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
     }
 
     func snapshot() -> [TrackedApplicationUsage] {
@@ -67,15 +68,28 @@ final class SessionTracker: NSObject, ObservableObject {
     private func startTimers() {
         lastTick = nowProvider()
 
-        // 1-second high precision tick for focus accumulation
-        trackingTimer = Timer.publish(every: 1.0, on: .main, in: .common)
+        // Focus time is wall-clock based; it does not need a high-frequency
+        // clock. Ten-second coalesced ticks keep the UI current while halving
+        // idle wakeups and view refreshes from this service.
+        trackingTimer = Timer.publish(
+            every: 10.0,
+            tolerance: 2.5,
+            on: .main,
+            in: .common
+        )
             .autoconnect()
             .sink { [weak self] _ in
                 self?.tick()
             }
 
-        // 30-second low frequency tick for saving state to disk
-        saveTimer = Timer.publish(every: 30.0, on: .main, in: .common)
+        // Writes are atomic and also happen at termination/sleep. A two-minute
+        // checkpoint bounds crash loss while reducing background disk wakes.
+        saveTimer = Timer.publish(
+            every: 120.0,
+            tolerance: 30.0,
+            on: .main,
+            in: .common
+        )
             .autoconnect()
             .sink { [weak self] _ in
                 self?.persistState()

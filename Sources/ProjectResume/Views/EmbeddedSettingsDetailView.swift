@@ -24,7 +24,7 @@ enum InAppSettingsSection: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .general: return "Shortcut and launcher behavior"
-        case .appearance: return "Accent and rail color theme"
+        case .appearance: return "Choose a restrained color language"
         case .capture: return "Session creation defaults"
         case .retention: return "Automatic cleanup for captured sessions"
         case .updates: return "Beta update controls"
@@ -52,11 +52,11 @@ struct EmbeddedSettingsDetailView: View {
     @Environment(\.openWindow) private var openWindow
 
     private var darkCanvasColor: Color {
-        settingsStore.accentTheme.darkModeCanvasColor
+        Color(white: 0.055)
     }
 
     private var darkSurfaceColor: Color {
-        settingsStore.accentTheme.darkModeSurfaceColor
+        Color(white: 0.09)
     }
 
     var body: some View {
@@ -108,15 +108,42 @@ struct EmbeddedSettingsDetailView: View {
                 Toggle("Close quick-access panel after launching a project", isOn: $settingsStore.closeQuickAccessAfterLaunch)
             }
 
+            settingsCard(title: "Notch Activity", subtitle: "Choose what may appear around the hardware notch") {
+                Toggle("Apple Music", isOn: $settingsStore.showAppleMusicInNotch)
+                Toggle("Spotify", isOn: $settingsStore.showSpotifyInNotch)
+                Toggle("Quran", isOn: $settingsStore.showQuranInNotch)
+                Toggle("Focus status", isOn: $settingsStore.showFocusStatusInNotch)
+
+                Text("Focus status briefly shows when Do Not Disturb, Sleep, Personal, or another Focus mode changes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            settingsCard(title: "Performance", subtitle: "Choose the balance of motion and battery life") {
+                Picker("Performance", selection: $settingsStore.performanceMode) {
+                    ForEach(AppPerformanceMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Text(settingsStore.performanceMode.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.18), value: settingsStore.performanceMode)
+            }
+
         case .appearance:
-            settingsCard(title: "Appearance", subtitle: "Choose an accent color theme for the app") {
+            settingsCard(title: "Appearance", subtitle: "Choose a restrained color language") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Accent Theme")
+                    Text("Color")
                         .font(.subheadline.weight(.medium))
 
                     AccentThemePicker(selectedTheme: $settingsStore.accentTheme)
 
-                    Text("This updates the app’s accent color, the left rail background tint, and the notes rail tint.")
+                    Text("Color appears only in active controls and selected context. Surfaces stay quiet and spacious.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

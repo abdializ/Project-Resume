@@ -44,7 +44,19 @@ final class SparkleUpdateService: ObservableObject {
     }
 
     var isRunningBetaBuild: Bool {
-        (Bundle.main.bundleIdentifier ?? "").contains("beta")
+        if let explicitBetaFlag = Bundle.main.object(forInfoDictionaryKey: "PRIsBetaBuild") as? Bool,
+           explicitBetaFlag {
+            return true
+        }
+
+        let bundleStrings = [
+            Bundle.main.bundleIdentifier,
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String,
+            Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
+        ]
+            .compactMap { $0?.lowercased() }
+
+        return bundleStrings.contains { $0.contains("beta") }
     }
 
     var currentVersionDescription: String {

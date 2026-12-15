@@ -3,127 +3,133 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+HOST_PROJECT_DIR="$ROOT_DIR/Project Resume Host"
+HOST_PROJECT_PATH="$HOST_PROJECT_DIR/Project Resume Host.xcodeproj"
+HOST_SCHEME="${PROJECT_RESUME_SCHEME:-Project Resume}"
+HOST_APP_NAME="Project Resume"
 APP_NAME="Project Resume Beta"
-APP_BUNDLE="$ROOT_DIR/dist/$APP_NAME.app"
-ZIP_PATH="$ROOT_DIR/dist/Project-Resume-Beta.zip"
-APPCAST_PATH="$ROOT_DIR/dist/appcast.xml"
-APP_IDENTIFIER="${PROJECT_RESUME_BUNDLE_ID:-com.projectresume.beta}"
-APP_VERSION="${PROJECT_RESUME_VERSION:-0.1.0}"
-APP_BUILD="${PROJECT_RESUME_BUILD:-1}"
-TEMP_DIR="$ROOT_DIR/dist/.beta-build"
+DIST_DIR="$ROOT_DIR/dist"
+INSTALL_DIR="${PROJECT_RESUME_INSTALL_DIR:-$HOME/Applications}"
+APP_BUNDLE="$INSTALL_DIR/$APP_NAME.app"
+ZIP_PATH="$DIST_DIR/Project-Resume-Beta.zip"
+APPCAST_PATH="$DIST_DIR/appcast.xml"
+APP_VERSION="${PROJECT_RESUME_VERSION:-100001}"
+APP_BUILD="${PROJECT_RESUME_BUILD:-100001}"
+LOCAL_SIGNING="${PROJECT_RESUME_LOCAL_SIGNING:-0}"
+TEMP_DIR="$(mktemp -d /tmp/projectresume-beta-build.XXXXXX)"
+DERIVED_DATA_PATH="$TEMP_DIR/DerivedData"
 SIGNATURE_INFO_PATH="$TEMP_DIR/sparkle-signature.json"
 SPARKLE_KEYS_DIR="$ROOT_DIR/.sparkle"
 TEMP_OUTPUT_DIR="$(mktemp -d /tmp/projectresume-beta-bundle.XXXXXX)"
 TEMP_APP_BUNDLE="$TEMP_OUTPUT_DIR/$APP_NAME.app"
-ICONSET_SOURCE="$ROOT_DIR/Sources/ProjectResume/Resources/Assets.xcassets/AppIcon.appiconset"
+BUILT_APP_PATH="$DERIVED_DATA_PATH/Build/Products/Release/$HOST_APP_NAME.app"
 
 if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer" ]]; then
   export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 fi
 
-export HOME="${HOME:-/tmp/projectresume-home}"
-export CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.build/clang-module-cache"
-export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.build/swiftpm-module-cache"
-
-mkdir -p "$ROOT_DIR/dist"
-rm -rf "$TEMP_DIR" "$APP_BUNDLE" "$ZIP_PATH" "$APPCAST_PATH"
-mkdir -p "$TEMP_DIR"
-trap 'rm -rf "$TEMP_OUTPUT_DIR"' EXIT
-
-swift build --configuration release --package-path "$ROOT_DIR"
-
-BIN_PATH="$(swift build --configuration release --package-path "$ROOT_DIR" --show-bin-path)"
-EXECUTABLE_PATH="$BIN_PATH/ProjectResume"
-RESOURCE_BUNDLE_PATH="$(find "$BIN_PATH" -maxdepth 1 -type d -name '*.bundle' | head -n 1)"
-SPARKLE_FRAMEWORK_PATH="$(find "$ROOT_DIR/.build" -type d -name 'Sparkle.framework' | head -n 1)"
-
-if [[ ! -x "$EXECUTABLE_PATH" ]]; then
-  echo "Release executable not found at $EXECUTABLE_PATH" >&2
+if [[ -z "${HOME:-}" ]]; then
+  echo "HOME must be set to build the beta app." >&2
   exit 1
 fi
 
-if [[ -z "$RESOURCE_BUNDLE_PATH" || ! -d "$RESOURCE_BUNDLE_PATH" ]]; then
-  echo "SwiftPM resource bundle not found in $BIN_PATH" >&2
+mkdir -p "$DIST_DIR" "$INSTALL_DIR"
+xattr -cr "$HOST_PROJECT_DIR" 2>/dev/null || true
+rm -rf "$APP_BUNDLE" "$ZIP_PATH" "$APPCAST_PATH"
+trap 'rm -rf "$TEMP_DIR" "$TEMP_OUTPUT_DIR"' EXIT
+
+xcodebuild \
+  -project "$HOST_PROJECT_PATH" \
+  -scheme "$HOST_SCHEME" \
+  -configuration Release \
+  -destination "platform=macOS" \
+  -derivedDataPath "$DERIVED_DATA_PATH" \
+  -allowProvisioningUpdates \
+  MARKETING_VERSION="$APP_VERSION" \
+  CURRENT_PROJECT_VERSION="$APP_BUILD" \
+  build
+
+if [[ ! -d "$BUILT_APP_PATH" ]]; then
+  echo "Release app bundle not found at $BUILT_APP_PATH" >&2
   exit 1
 fi
 
-if [[ -z "$SPARKLE_FRAMEWORK_PATH" || ! -d "$SPARKLE_FRAMEWORK_PATH" ]]; then
-  echo "Sparkle.framework was not found in the build products." >&2
+ditto "$BUILT_APP_PATH" "$TEMP_APP_BUNDLE"
+
+SIGNING_DETAILS="$(codesign -dvv "$BUILT_APP_PATH" 2>&1)"
+SIGNING_IDENTITY="$(printf '%s
+' "$SIGNING_DETAILS" | sed -n 's/^Authority=//p' | head -n 1)"
+if [[ -z "$SIGNING_IDENTITY" ]]; then
+  echo "Could not determine signing identity from $BUILT_APP_PATH" >&2
+  printf '%s
+' "$SIGNING_DETAILS" >&2
   exit 1
 fi
 
-mkdir -p "$TEMP_APP_BUNDLE/Contents/MacOS" "$TEMP_APP_BUNDLE/Contents/Resources" "$TEMP_APP_BUNDLE/Contents/Frameworks"
-cp "$EXECUTABLE_PATH" "$TEMP_APP_BUNDLE/Contents/MacOS/$APP_NAME"
-cp -R "$RESOURCE_BUNDLE_PATH" "$TEMP_APP_BUNDLE/Contents/Resources/"
-cp -R "$SPARKLE_FRAMEWORK_PATH" "$TEMP_APP_BUNDLE/Contents/Frameworks/"
-install_name_tool -add_rpath "@executable_path/../Frameworks" "$TEMP_APP_BUNDLE/Contents/MacOS/$APP_NAME" 2>/dev/null || true
-
-ICONSET_DIR="$TEMP_DIR/AppIcon.iconset"
-mkdir -p "$ICONSET_DIR"
-
-for icon in "$ICONSET_SOURCE"/*.png; do
-  cp "$icon" "$ICONSET_DIR/$(basename "$icon")"
-done
-
-iconutil -c icns "$ICONSET_DIR" -o "$TEMP_APP_BUNDLE/Contents/Resources/AppIcon.icns"
 SPARKLE_PUBLIC_KEY="$(swift "$ROOT_DIR/scripts/sparkle_sign.swift" public-key "$SPARKLE_KEYS_DIR")"
+INFO_PLIST="$TEMP_APP_BUNDLE/Contents/Info.plist"
 
-cat > "$TEMP_APP_BUNDLE/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleDevelopmentRegion</key>
-  <string>en</string>
-  <key>CFBundleDisplayName</key>
-  <string>${APP_NAME}</string>
-  <key>CFBundleExecutable</key>
-  <string>${APP_NAME}</string>
-  <key>CFBundleIconFile</key>
-  <string>AppIcon</string>
-  <key>CFBundleIdentifier</key>
-  <string>${APP_IDENTIFIER}</string>
-  <key>CFBundleInfoDictionaryVersion</key>
-  <string>6.0</string>
-  <key>CFBundleName</key>
-  <string>${APP_NAME}</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>${APP_VERSION}</string>
-  <key>CFBundleVersion</key>
-  <string>${APP_BUILD}</string>
-  <key>LSApplicationCategoryType</key>
-  <string>public.app-category.productivity</string>
-  <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
-  <key>NSAppTransportSecurity</key>
-  <dict>
-    <key>NSAllowsLocalNetworking</key>
-    <true/>
-  </dict>
-  <key>NSHighResolutionCapable</key>
-  <true/>
-  <key>NSHumanReadableCopyright</key>
-  <string>Project Resume Beta</string>
-  <key>NSSupportsAutomaticGraphicsSwitching</key>
-  <true/>
-  <key>SUEnableInstallerLauncherService</key>
-  <true/>
-  <key>SUFeedURL</key>
-  <string>http://127.0.0.1:8757/appcast.xml</string>
-  <key>SUPublicEDKey</key>
-  <string>${SPARKLE_PUBLIC_KEY}</string>
-</dict>
-</plist>
-EOF
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $APP_NAME" "$INFO_PLIST"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$INFO_PLIST"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_BUILD" "$INFO_PLIST"
+if /usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$INFO_PLIST" >/dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c "Set :SUFeedURL http://127.0.0.1:8757/appcast.xml" "$INFO_PLIST"
+else
+  /usr/libexec/PlistBuddy -c "Add :SUFeedURL string http://127.0.0.1:8757/appcast.xml" "$INFO_PLIST"
+fi
+if /usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$INFO_PLIST" >/dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $SPARKLE_PUBLIC_KEY" "$INFO_PLIST"
+else
+  /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" "$INFO_PLIST"
+fi
+if /usr/libexec/PlistBuddy -c "Print :PRIsBetaBuild" "$INFO_PLIST" >/dev/null 2>&1; then
+  /usr/libexec/PlistBuddy -c "Set :PRIsBetaBuild true" "$INFO_PLIST"
+else
+  /usr/libexec/PlistBuddy -c "Add :PRIsBetaBuild bool true" "$INFO_PLIST"
+fi
 
 xattr -cr "$TEMP_APP_BUNDLE"
-codesign --force --deep --sign - "$TEMP_APP_BUNDLE"
+if [[ "$LOCAL_SIGNING" == "1" ]]; then
+  # A free-team provisioning profile expires after seven days. For a local
+  # installation, remove those profiles and re-sign every nested component
+  # with the same longer-lived certificate. Provisioning-bound app-group
+  # entitlements are intentionally omitted; Contacts, Apple Events, Messages,
+  # hardened runtime, and Sparkle updates remain available.
+  find "$TEMP_APP_BUNDLE" -name embedded.provisionprofile -type f -delete
+  codesign \
+    --force \
+    --deep \
+    --sign "$SIGNING_IDENTITY" \
+    --options runtime \
+    "$TEMP_APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+  codesign \
+    --force \
+    --sign "$SIGNING_IDENTITY" \
+    --options runtime \
+    --entitlements "$ROOT_DIR/scripts/local-adhoc-extension.entitlements" \
+    "$TEMP_APP_BUNDLE/Contents/PlugIns/ProjectResumeWidgetsExtension.appex"
+  codesign \
+    --force \
+    --sign "$SIGNING_IDENTITY" \
+    --options runtime \
+    --entitlements "$ROOT_DIR/scripts/local-adhoc.entitlements" \
+    "$TEMP_APP_BUNDLE"
+else
+  codesign --force --deep --sign "$SIGNING_IDENTITY" --options runtime --preserve-metadata=entitlements,requirements,flags "$TEMP_APP_BUNDLE"
+fi
+
+rm -rf "$APP_BUNDLE"
+ditto "$TEMP_APP_BUNDLE" "$APP_BUNDLE"
+xattr -cr "$APP_BUNDLE"
+if [[ "$LOCAL_SIGNING" == "1" ]]; then
+  codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+else
+  codesign --force --deep --sign "$SIGNING_IDENTITY" --options runtime --preserve-metadata=entitlements,requirements,flags "$APP_BUNDLE"
+fi
+
 ditto -c -k --sequesterRsrc --keepParent "$TEMP_APP_BUNDLE" "$ZIP_PATH"
 swift "$ROOT_DIR/scripts/sparkle_sign.swift" sign "$ZIP_PATH" "$SPARKLE_KEYS_DIR" > "$SIGNATURE_INFO_PATH"
 SPARKLE_SIGNATURE="$(plutil -extract signature raw -expect string -o - "$SIGNATURE_INFO_PATH")"
-SPARKLE_ZIP_URL="$(plutil -extract fileURL raw -expect string -o - "$SIGNATURE_INFO_PATH")"
 SPARKLE_ZIP_SIZE="$(plutil -extract fileSize raw -expect integer -o - "$SIGNATURE_INFO_PATH")"
 APPCAST_DATE="$(LC_ALL=en_US.UTF-8 date -u +"%a, %d %b %Y %H:%M:%S +0000")"
 
@@ -151,7 +157,6 @@ cat > "$APPCAST_PATH" <<EOF
 </rss>
 EOF
 
-ditto "$TEMP_APP_BUNDLE" "$APP_BUNDLE"
 
 echo "Beta app created:"
 echo "  $APP_BUNDLE"
@@ -159,5 +164,5 @@ echo "Zip archive created:"
 echo "  $ZIP_PATH"
 echo "Sparkle appcast created:"
 echo "  $APPCAST_PATH"
-echo "Tip:"
-echo "  If the project folder is iCloud-backed, install from the zip for the cleanest beta artifact."
+echo "Built from host project:"
+echo "  $HOST_PROJECT_PATH"

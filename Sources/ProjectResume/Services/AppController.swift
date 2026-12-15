@@ -6,6 +6,7 @@ import Foundation
 final class AppController: NSObject {
     private let hotKeyManager = GlobalHotKeyManager()
     private var quickAccessPanelController: QuickAccessPanelController?
+    private var nowPlayingShelfController: NowPlayingShelfController?
     private var isConfigured = false
     private var cancellables: Set<AnyCancellable> = []
     private weak var store: ProjectStore?
@@ -25,13 +26,20 @@ final class AppController: NSObject {
             name: .projectResumeLaunchShortcutProjectRequested,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleStartTimerNotification(_:)),
+            name: .projectResumeStartNotchTimerRequested,
+            object: nil
+        )
     }
 
     func configureIfNeeded(
         store: ProjectStore,
         launcher: ProjectLauncher,
         settingsStore: AppSettingsStore,
-        sessionTracker: SessionTracker
+        sessionTracker: SessionTracker,
+        nowPlayingService: NowPlayingService
     ) {
         guard !isConfigured else {
             return
@@ -46,6 +54,31 @@ final class AppController: NSObject {
             settingsStore: settingsStore,
             sessionTracker: sessionTracker
         )
+        nowPlayingShelfController = NowPlayingShelfController(
+            service: nowPlayingService,
+            settingsStore: settingsStore
+        )
+        Publishers.CombineLatest3(
+            settingsStore.$showAppleMusicInNotch.removeDuplicates(),
+            settingsStore.$showSpotifyInNotch.removeDuplicates(),
+            settingsStore.$showQuranInNotch.removeDuplicates()
+        )
+        .sink { [weak nowPlayingService] includeAppleMusic, includeSpotify, includeQuran in
+            nowPlayingService?.updateSourcePreferences(
+                includeAppleMusic: includeAppleMusic,
+                includeSpotify: includeSpotify,
+                includeQuran: includeQuran
+            )
+        }
+        .store(in: &cancellables)
+
+        settingsStore.$performanceMode
+            .removeDuplicates()
+            .sink { [weak nowPlayingService] mode in
+                nowPlayingService?.updatePerformanceMode(mode)
+            }
+            .store(in: &cancellables)
+
         hotKeyManager.register(shortcut: settingsStore.quickAccessShortcut)
         settingsStore.$quickAccessShortcut
             .removeDuplicates()
@@ -72,6 +105,18 @@ final class AppController: NSObject {
 
     func toggleQuickAccess() {
         quickAccessPanelController?.toggle()
+    }
+
+    func toggleNowPlayingShelf() {
+        nowPlayingShelfController?.toggle()
+    }
+
+    func startNotchTimer(minutes: Int) {
+        nowPlayingShelfController?.startTimer(minutes: minutes)
+    }
+
+    func stopNotchTimer() {
+        nowPlayingShelfController?.stopTimer()
     }
 
     func presentMainWindow() {
@@ -132,6 +177,14 @@ final class AppController: NSObject {
             _ = await launcher.launch(project)
             store.recordLaunch(of: project)
         }
+    }
+
+    @objc private func handleStartTimerNotification(_ notification: Notification) {
+        guard let minutes = notification.userInfo?["minutes"] as? Int else {
+            return
+        }
+
+        startNotchTimer(minutes: minutes)
     }
 
     deinit {

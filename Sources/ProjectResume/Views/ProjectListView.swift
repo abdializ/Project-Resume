@@ -1,9 +1,36 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+private final class ApplicationIconCache {
+    static let shared = ApplicationIconCache()
+
+    private let images = NSCache<NSString, NSImage>()
+
+    private init() {
+        // Icons are small, but cap both dimensions so a long session cannot
+        // turn the cache into a memory leak when many applications are seen.
+        images.countLimit = 64
+        images.totalCostLimit = 6 * 1_024 * 1_024
+    }
+
+    func image(forPath path: String, pointSize: CGFloat) -> NSImage {
+        let pixelSize = max(Int((pointSize * 2).rounded()), 1)
+        let key = "\(path)|\(pixelSize)" as NSString
+        if let cached = images.object(forKey: key) {
+            return cached
+        }
+
+        let workspaceIcon = NSWorkspace.shared.icon(forFile: path)
+        let icon = (workspaceIcon.copy() as? NSImage) ?? workspaceIcon
+        icon.size = NSSize(width: pixelSize, height: pixelSize)
+        images.setObject(icon, forKey: key, cost: pixelSize * pixelSize * 4)
+        return icon
+    }
+}
+
 struct ProjectListView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var store: ProjectStore
     let launcher: ProjectLauncher
@@ -20,10 +47,10 @@ struct ProjectListView: View {
     @State private var sidebarWidthOverride: CGFloat?
     @State private var sidebarCollapsed = false
     @State private var dragStartSidebarWidth: CGFloat?
-    @State private var showcaseStartedAt = Date()
     @State private var notePanelPresented = false
     @State private var noteDraft = ""
     @State private var noteSaveTask: Task<Void, Never>?
+    @State private var workspaceDetailsExpanded = false
     @State private var sidebarScrollOffset: CGFloat = 0
     @State private var detailScrollOffset: CGFloat = 0
     
@@ -35,24 +62,18 @@ struct ProjectListView: View {
     @State private var sidebarHoverRevealTask: Task<Void, Never>?
     @State private var sidebarHoverCollapseTask: Task<Void, Never>?
     @State private var sidebarHoverActivated = false
-    @State private var captureSheenPosition: CGFloat = -1.3
-    @State private var captureSheenTask: Task<Void, Never>?
-    @State private var captureButtonHovered = false
+    @State private var timerSetupPresented = false
 
     private var appAccentColor: Color {
         settingsStore.accentTheme.resolvedAccentColor(for: colorScheme)
     }
 
     private var activeStatusColor: Color {
-        appAccentColor
-    }
-
-    private var windowIsActive: Bool {
-        controlActiveState != .inactive
+        Color.secondary.opacity(0.7)
     }
 
     private var themedDarkSurfaceColor: Color {
-        settingsStore.accentTheme.darkModeSurfaceColor
+        Color(white: 0.09)
     }
 
     private var deleteConfirmationPresented: Binding<Bool> {
@@ -105,10 +126,6 @@ struct ProjectListView: View {
 
     private var trackedApps: [TrackedApplicationUsage] {
         Array(sessionTracker.trackedApplications.prefix(6))
-    }
-
-    private var showcaseIsActive: Bool {
-        Date().timeIntervalSince(showcaseStartedAt) < 40
     }
 
     private var titlebarBlurActive: Bool {
@@ -199,6 +216,16 @@ struct ProjectListView: View {
                 save(draft.buildProject())
             }
         }
+        .sheet(isPresented: $timerSetupPresented) {
+            TimerSetupSheet(accentColor: appAccentColor) { minutes in
+                NotificationCenter.default.post(
+                    name: .projectResumeStartNotchTimerRequested,
+                    object: nil,
+                    userInfo: ["minutes": minutes]
+                )
+                timerSetupPresented = false
+            }
+        }
         .confirmationDialog(
             projectPendingDeletion.map { "Delete \"\($0.name)\"?" } ?? "Delete Project?",
             isPresented: deleteConfirmationPresented,
@@ -226,7 +253,6 @@ struct ProjectListView: View {
             )
         }
         .onAppear {
-            showcaseStartedAt = Date()
             syncSelection()
             syncNoteDraft()
             presentStoreErrorIfNeeded()
@@ -261,6 +287,29 @@ struct ProjectListView: View {
         .onReceive(NotificationCenter.default.publisher(for: .projectResumeOpenProjectRequested)) { notification in
             handleOpenProjectRequest(notification)
         }
+        .overlay {
+            if settingsStore.shouldShowOnboarding {
+                OnboardingWelcomeView(
+                    accentColor: appAccentColor,
+                    darkCanvasColor: Color(white: 0.055),
+                    playSound: settingsStore.playOnboardingSound,
+                    onCreateProject: {
+                        settingsStore.completeOnboarding()
+                        contentMode = .projects
+                        editorContext = .create
+                    },
+                    onCaptureSession: {
+                        settingsStore.completeOnboarding()
+                        captureSession()
+                    },
+                    onSkip: {
+                        settingsStore.completeOnboarding()
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(50)
+            }
+        }
     }
 
     private func sidebar(compactLayout: Bool, chromeTopInset: CGFloat) -> some View {
@@ -279,58 +328,80 @@ struct ProjectListView: View {
 
     private var sidebarSurfaceBackground: some View {
         ZStack {
-            GlassSidebarBackground(material: .sidebar)
+            Rectangle()
+                .fill(colorScheme == .dark ? themedDarkSurfaceColor : Color(white: 0.978))
 
             Rectangle()
-                .fill(sidebarToneOverlay)
+                .fill(sidebarToneOverlay.opacity(colorScheme == .dark ? 0.55 : 0.7))
         }
     }
 
     private func projectsRail(compactLayout: Bool, chromeTopInset: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // MARK: – Compact header
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.stack.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(appAccentColor)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(appAccentColor.opacity(colorScheme == .dark ? 0.14 : 0.10))
+                        )
+
                     Text("Project Resume")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(sidebarPrimaryText)
 
                     Spacer()
 
-                    sidebarIconButton(icon: "plus", tooltip: "New Project") {
+                    Button {
                         editorContext = .create
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.04))
+                            )
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(sidebarSecondaryText)
+                    .help("New Project")
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     Button {
                         if let lastProject = store.lastLaunchedProject {
                             launch(lastProject)
                         }
                     } label: {
-                        Label("Resume Last", systemImage: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(store.lastLaunchedProject == nil ? sidebarTertiaryText : sidebarSecondaryText)
+                        Label("Resume", systemImage: "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 34)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(appAccentColor.opacity(store.lastLaunchedProject == nil ? 0.045 : 0.12))
+                            )
                     }
                     .buttonStyle(.plain)
                     .disabled(store.lastLaunchedProject == nil)
+                    .foregroundStyle(store.lastLaunchedProject == nil ? sidebarTertiaryText : sidebarPrimaryText)
 
-                    Text("•")
-                        .foregroundStyle(sidebarTertiaryText)
-
-                    Button {
+                    sidebarToolbarButton(icon: "viewfinder", tooltip: "Capture Session") {
                         captureSession()
-                    } label: {
-                        Label("Capture", systemImage: "clock.badge.plus")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(sidebarSecondaryText)
                     }
-                    .buttonStyle(.plain)
+
+                    sidebarToolbarButton(icon: "timer", tooltip: "Start Timer") {
+                        timerSetupPresented = true
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, chromeTopInset)
-            .padding(.bottom, 14)
+            .padding(.bottom, 16)
 
             // MARK: – Project list
             if store.projects.isEmpty {
@@ -343,19 +414,16 @@ struct ProjectListView: View {
                 .padding(.horizontal, 16)
             } else {
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
                         scrollOffsetProbe(in: "sidebarScroll")
 
                         if !favoriteProjects.isEmpty {
                             railProjectSection(title: "Favorites", projects: favoriteProjects)
                         }
 
-                        if !recentProjects.isEmpty {
-                            railProjectSection(title: "Recent", projects: recentProjects)
-                        }
-
-                        if !historyProjects.isEmpty {
-                            railProjectSection(title: favoriteProjects.isEmpty && recentProjects.isEmpty ? "All" : "Library", projects: historyProjects)
+                        let regularProjects = store.projects.filter { !$0.isFavorite }
+                        if !regularProjects.isEmpty {
+                            railProjectSection(title: "Workspaces", projects: regularProjects)
                         }
                     }
                     .padding(.horizontal, 8)
@@ -460,10 +528,10 @@ struct ProjectListView: View {
         .background(detailCanvasBackground)
         .clipShape(contentPaneShape(sidebarCollapsed: sidebarCollapsed))
         .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.20 : 0.08),
-            radius: colorScheme == .dark ? 16 : 20,
+            color: Color.black.opacity(colorScheme == .dark ? 0.12 : 0.04),
+            radius: colorScheme == .dark ? 8 : 12,
             x: 0,
-            y: 6
+            y: 3
         )
         .overlay(alignment: .leading) {
             if !sidebarCollapsed {
@@ -475,6 +543,7 @@ struct ProjectListView: View {
     private func detailCanvas(chromeTopInset: CGFloat, sidebarCollapsed: Bool, contentMaxWidth: CGFloat) -> some View {
         return GeometryReader { proxy in
             let canvasWidth = max(0, proxy.size.width)
+            let documentWidth = min(1_080, max(680, contentMaxWidth))
             let minimumPrimaryWidth = min(420, max(320, canvasWidth * 0.55))
             let paneOverlap = notePanelPresented ? 8.0 : 0.0
             let maximumSidebarWidth = max(220, canvasWidth - minimumPrimaryWidth - 1)
@@ -494,10 +563,11 @@ struct ProjectListView: View {
                             selectedProjectPanel(compactActions: primaryColumnWidth < 860)
                             liveSessionPanel
                         }
-                        .padding(.top, chromeTopInset)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, chromeTopInset + 24)
+                        .padding(.horizontal, 40)
+                        .padding(.bottom, 48)
+                        .frame(maxWidth: documentWidth, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .top)
                     }
                     .coordinateSpace(name: "detailScroll")
                     .onPreferenceChange(ScrollOffsetKey.self) { offset in
@@ -754,18 +824,12 @@ struct ProjectListView: View {
     private func selectedProjectPanel(compactActions: Bool) -> some View {
         Group {
             if let project = selectedProject {
-                VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 20) {
-                        projectHero(project, compactActions: compactActions)
-                        projectMetricStrip(project)
-                    }
-
+                VStack(alignment: .leading, spacing: 30) {
+                    projectHero(project, compactActions: compactActions)
                     projectOverviewSection(project)
 
                     launchSetupSection(project)
                 }
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
             } else {
                 EmptyStateView(
                     title: "Select a Project",
@@ -773,16 +837,24 @@ struct ProjectListView: View {
                     message: "Choose a project on the left to view details and relaunch it."
                 )
                 .frame(minHeight: 240)
-                .padding(.horizontal, 8)
             }
         }
     }
 
     private var liveSessionPanel: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .center) {
-                Text("Live Session")
-                    .font(.system(size: 18, weight: .medium, design: .rounded))
+        VStack(alignment: .leading, spacing: 18) {
+            Divider()
+                .overlay(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
+
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Current session")
+                        .font(.system(size: 20, weight: .semibold))
+
+                    Text(trackedApps.isEmpty ? "Activity will appear here as you work." : sessionSummaryText)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
 
                 Spacer()
 
@@ -795,54 +867,63 @@ struct ProjectListView: View {
                     systemImage: "clock.arrow.circlepath",
                     message: "Keep the app open while you work, then capture the session into a project draft."
                 )
-                .frame(minHeight: 160)
+                .frame(minHeight: 140)
             } else {
-                Text(sessionSummaryText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    sectionEyebrow("Now")
-                    showcaseLane(items: trackedApps, cardWidth: 190) { app in
-                        activeAppCard(app)
-                    } empty: {
-                        detailPlaceholder("No active apps yet.")
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 10)],
+                    alignment: .leading,
+                    spacing: 10
+                ) {
+                    ForEach(trackedApps) { app in
+                        sessionAppTile(app)
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionEyebrow("Recent Activity")
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(trackedApps.prefix(5).enumerated()), id: \.element.id) { index, app in
-                            activeAppRow(app)
-
-                            if index < min(trackedApps.count, 5) - 1 {
-                                Divider()
-                                    .overlay(Color.primary.opacity(0.06))
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .padding(.top, 2)
 
                 Text("Local only. No screen contents or keystrokes are recorded.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
-                    .padding(.top, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-
-                if sparkleUpdateService.isRunningBetaBuild {
-                    Text(sparkleUpdateService.statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
-        .padding(.horizontal, 8)
         .padding(.top, 8)
+    }
+
+    private func sessionAppTile(_ app: TrackedApplicationUsage) -> some View {
+        HStack(spacing: 11) {
+            circularAppIcon(forPath: app.appPath, size: 30)
+                .grayscale(app.isRunning ? 0 : 0.75)
+                .opacity(app.isRunning ? 1 : 0.62)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.displayName)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(app.isRunning ? appAccentColor : Color.secondary.opacity(0.35))
+                        .frame(width: 5, height: 5)
+
+                    Text(app.isRunning ? "Active" : "Recent")
+                    Text("·")
+                    Text(format(duration: app.accumulatedFocusTime))
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 58)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(detailCardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.04), lineWidth: 0.7)
+        )
     }
 
     private func projectRow(_ project: Project) -> some View {
@@ -854,88 +935,57 @@ struct ProjectListView: View {
         return Button {
             selection = project.id
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: project.resolvedIconSymbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isSelected ? appAccentColor : sidebarSecondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.055 : 0.035))
+                    )
+
+                VStack(alignment: .leading, spacing: 3) {
                     Text(project.name)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(sidebarPrimaryText)
                         .lineLimit(1)
 
-                    if project.isFavorite {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 8))
-                            .foregroundStyle(favoriteAccentColor)
-                    }
-
-                    Spacer(minLength: 0)
-                }
-
-                HStack(alignment: .center, spacing: 8) {
                     Text("\(appCount) apps · \(linkCount) links")
                         .font(.system(size: 10))
                         .foregroundStyle(sidebarTertiaryText)
                         .lineLimit(1)
+                }
 
-                    Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-                    if let retentionInfo {
-                        HStack(spacing: 5) {
-                            Image(systemName: "hourglass")
-                                .font(.system(size: 8, weight: .semibold))
-                            Text(retentionInfo.label)
-                                .lineLimit(1)
-                        }
+                if project.isFavorite {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(appAccentColor)
+                        .help("Favorite")
+                }
+
+                if let retentionInfo {
+                    Image(systemName: "hourglass")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(retentionTextColor(isSelected: isSelected))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06))
-                        )
-                    }
+                        .help(retentionInfo.label)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .frame(height: 50)
             .background {
-                if isSelected {
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(selectedSidebarRowFill)
-
-                        if let retentionInfo {
-                            GeometryReader { proxy in
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .fill(
-                                                LinearGradient(
-                                                    colors: [
-                                                appAccentColor.opacity(colorScheme == .dark ? 0.18 : 0.14),
-                                                appAccentColor.opacity(colorScheme == .dark ? 0.06 : 0.04)
-                                                    ],
-                                                    startPoint: .leading,
-                                                    endPoint: .trailing
-                                        )
-                                    )
-                                    .frame(width: max(0, proxy.size.width * retentionInfo.progress))
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
-                }
-            }
-            .overlay(alignment: .leading) {
-                if isSelected {
-                    Capsule(style: .continuous)
-                        .fill(appAccentColor)
-                        .frame(width: 4, height: 26)
-                        .offset(x: 2)
-                }
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? selectedSidebarRowFill
+                            : (project.isFavorite ? appAccentColor.opacity(0.035) : Color.clear)
+                    )
             }
             .overlay {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .stroke(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.05), lineWidth: 0.6)
                 }
             }
@@ -973,9 +1023,7 @@ struct ProjectListView: View {
     }
 
     private var selectedSidebarRowFill: Color {
-        colorScheme == .dark
-            ? appAccentColor.opacity(0.12)
-            : appAccentColor.opacity(0.18)
+        appAccentColor.opacity(colorScheme == .dark ? 0.11 : 0.10)
     }
 
     private func retentionTextColor(isSelected: Bool) -> Color {
@@ -1010,11 +1058,20 @@ struct ProjectListView: View {
     }
 
     private func railProjectSection(title: String, projects: [Project]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(sidebarSecondaryText.opacity(0.92))
-                .padding(.horizontal, 10)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                if title == "Favorites" {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(appAccentColor)
+                }
+
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.65)
+                    .foregroundStyle(sidebarTertiaryText)
+            }
+            .padding(.horizontal, 10)
 
             VStack(spacing: 2) {
                 ForEach(projects) { project in
@@ -1058,94 +1115,25 @@ struct ProjectListView: View {
         Button {
             captureSession()
         } label: {
-            HStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(appAccentColor.opacity(colorScheme == .dark ? 0.18 : 0.12))
-
-                    Image(systemName: "viewfinder.circle")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(colorScheme == .dark ? .white : appAccentColor)
-                }
-                .frame(width: 24, height: 24)
-
+            HStack(spacing: 7) {
+                Image(systemName: "viewfinder")
+                    .font(.system(size: 11, weight: .semibold))
                 Text("Capture")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.primary)
+                    .font(.system(size: 12, weight: .semibold))
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 12)
-            .padding(.vertical, 6)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
             .background(
-                Capsule(style: .continuous)
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.035))
             )
             .overlay(
-                Capsule(style: .continuous)
-                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.05), lineWidth: 0.6)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.05), lineWidth: 0.7)
             )
-            .overlay {
-                GeometryReader { proxy in
-                    let streakWidth = max(20, proxy.size.width * 0.18)
-
-                    ZStack {
-                        LinearGradient(
-                            colors: [
-                                appAccentColor.opacity(0.02),
-                                Color.white.opacity(colorScheme == .dark ? 0.16 : 0.22),
-                                appAccentColor.opacity(colorScheme == .dark ? 0.16 : 0.12),
-                                .clear
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: streakWidth, height: proxy.size.height * 0.74)
-                        .clipShape(Capsule(style: .continuous))
-                        .blur(radius: 2.4)
-                        .rotationEffect(.degrees(-12))
-                        .offset(x: captureSheenPosition * proxy.size.width)
-                    }
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipShape(Capsule(style: .continuous))
-                    .allowsHitTesting(false)
-                }
-            }
         }
         .buttonStyle(.plain)
-        .onHover { hovering in
-            captureButtonHovered = hovering
-            if hovering {
-                startCaptureSheenLoopIfNeeded()
-            } else {
-                captureSheenTask?.cancel()
-                captureSheenTask = nil
-                captureSheenPosition = -1.3
-            }
-        }
-        .onDisappear {
-            captureSheenTask?.cancel()
-            captureSheenTask = nil
-            captureSheenPosition = -1.3
-        }
-    }
-
-    private func startCaptureSheenLoopIfNeeded() {
-        guard captureSheenTask == nil else { return }
-
-        captureSheenTask = Task { @MainActor in
-            while !Task.isCancelled && captureButtonHovered {
-                captureSheenPosition = -1.3
-                try? await Task.sleep(nanoseconds: 120_000_000)
-                guard !Task.isCancelled, captureButtonHovered else { break }
-
-                withAnimation(.easeOut(duration: 0.78)) {
-                    captureSheenPosition = 1.45
-                }
-
-                try? await Task.sleep(nanoseconds: 1_900_000_000)
-            }
-            captureSheenTask = nil
-        }
     }
 
     private func activeAppRow(_ app: TrackedApplicationUsage) -> some View {
@@ -1194,18 +1182,12 @@ struct ProjectListView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05), lineWidth: 1)
         )
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.05),
-            radius: colorScheme == .dark ? 12 : 18,
-            x: 0,
-            y: 8
-        )
     }
 
     private var detailCanvasFill: Color {
         colorScheme == .dark
-            ? settingsStore.accentTheme.darkModeCanvasColor
-            : Color.white
+            ? Color(white: 0.072)
+            : Color(white: 0.985)
     }
 
     private var detailCanvasBackground: some View {
@@ -1213,160 +1195,77 @@ struct ProjectListView: View {
     }
 
     private var detailTopGlassStrip: some View {
-        Group {
+        ZStack(alignment: .bottom) {
             if #available(macOS 26.0, *) {
-                if windowIsActive {
-                    Rectangle()
-                        .fill(.clear)
-                        .glassEffect(.regular, in: .rect(cornerRadius: 0))
-                        .overlay {
-                            Rectangle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [
-                                            detailTopGlassTint.opacity(colorScheme == .dark ? 0.18 : 0.12),
-                                            detailTopGlassTint.opacity(colorScheme == .dark ? 0.08 : 0.05),
-                                            .clear
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-                } else {
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    detailTopGlassTint.opacity(colorScheme == .dark ? 0.18 : 0.08),
-                                    detailCanvasFill.opacity(0.96),
-                                    detailCanvasFill.opacity(0.72),
-                                    .clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                }
+                Rectangle()
+                    .fill(.clear)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 0))
             } else {
-                ZStack {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    detailTopGlassTint.opacity(colorScheme == .dark ? 0.34 : 0.22),
-                                    detailTopGlassTint.opacity(colorScheme == .dark ? 0.18 : 0.11),
-                                    Color.white.opacity(colorScheme == .dark ? 0.05 : 0.12),
-                                    .clear
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.18),
-                                    Color.white.opacity(colorScheme == .dark ? 0.03 : 0.08),
-                                    .clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-
-                    VStack(spacing: 0) {
-                        Rectangle()
-                            .fill(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.16))
-                            .frame(height: 0.9)
-                        Spacer()
-                    }
-                }
+                Rectangle()
+                    .fill(.ultraThinMaterial)
             }
+
+            Rectangle()
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                .frame(height: 0.8)
         }
         .mask(
             LinearGradient(
-                colors: [
-                    .black,
-                    Color.black.opacity(0.96),
-                    Color.black.opacity(0.7),
-                    .clear
-                ],
+                colors: [.black, Color.black.opacity(0.92), .clear],
                 startPoint: .top,
                 endPoint: .bottom
             )
         )
     }
 
-    private var detailTopGlassTint: Color {
-        colorScheme == .dark
-            ? settingsStore.accentTheme.darkModeSurfaceColor
-            : appAccentColor.opacity(0.5)
-    }
-
     private func projectHero(_ project: Project, compactActions: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(project.name)
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .lineLimit(1)
-
-                    Text(projectHeroSubtitle(for: project))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(2)
-                }
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 8) {
+                Image(systemName: "rectangle.stack")
+                    .font(.system(size: 11, weight: .medium))
+                Text("Workspace")
+                    .font(.system(size: 12, weight: .medium))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .semibold))
+                Text(project.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
 
                 Spacer(minLength: 16)
 
                 HStack(spacing: 8) {
-                    heroIconAction(icon: notePanelPresented ? "sidebar.right" : "note.text", tooltip: notePanelPresented ? "Hide Notes" : "Notes") {
-                        toggleNotesPanel()
-                    }
-                    .keyboardShortcut("n", modifiers: [.command, .option])
-
-                    heroIconAction(icon: "arrow.triangle.2.circlepath", tooltip: "Update from Current Session") {
-                        refreshSelectedProjectFromSession()
-                    }
-                    .keyboardShortcut("u", modifiers: [.command, .shift])
-
-                    heroIconAction(icon: "pencil", tooltip: "Edit") {
-                        editorContext = .edit(project)
-                    }
-
-                    heroIconAction(icon: "trash", tooltip: "Delete", role: .destructive) {
-                        projectPendingDeletion = project
-                    }
-
-                    HStack(spacing: 4) {
-                        Button {
-                            launch(project)
-                        } label: {
-                            HStack(spacing: compactActions ? 0 : 6) {
-                                Image(systemName: "play.fill")
-                                if !compactActions {
-                                    Text("Launch")
-                                }
-                            }
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    Button {
+                        launch(project)
+                    } label: {
+                        Label(compactActions ? "Open" : "Resume", systemImage: "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.leading, compactActions ? 11 : 16)
-                            .padding(.trailing, compactActions ? 11 : 12)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, compactActions ? 11 : 14)
+                            .frame(height: 34)
                             .background(
-                                Capsule().fill(appAccentColor)
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(appAccentColor)
                             )
-                        }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(.defaultAction)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
 
-                        Menu {
+                    Menu {
+                        Button(notePanelPresented ? "Close Next Cue" : "Edit Next Cue") {
+                            if notePanelPresented {
+                                toggleNotesPanel()
+                            } else {
+                                revealNextCueEditor()
+                            }
+                        }
+
+                        Button("Update from Current Session") {
+                            refreshSelectedProjectFromSession()
+                        }
+
+                        Divider()
+
+                        Menu("Resume Selectively") {
                             ForEach(ProjectLaunchMode.allCases) { mode in
                                 Button {
                                     launch(project, mode: mode)
@@ -1374,45 +1273,90 @@ struct ProjectListView: View {
                                     Label(mode.title, systemImage: mode.systemImage)
                                 }
                             }
-                        } label: {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.92))
-                                .frame(width: 28, height: 32)
-                                .background(Capsule().fill(appAccentColor))
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
+
+                        Button(project.isFavorite ? "Remove from Favorites" : "Add to Favorites") {
+                            store.toggleFavorite(project)
+                        }
+
+                        Button("Edit Project") {
+                            editorContext = .edit(project)
+                        }
+
+                        Divider()
+
+                        Button("Delete Project", role: .destructive) {
+                            projectPendingDeletion = project
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.04))
+                            )
                     }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                }
+            }
+            .foregroundStyle(.tertiary)
+
+            HStack(alignment: .center, spacing: 16) {
+                Image(systemName: project.resolvedIconSymbol)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(appAccentColor)
+                    .frame(width: 52, height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(appAccentColor.opacity(colorScheme == .dark ? 0.15 : 0.10))
+                    )
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(project.name)
+                        .font(.system(size: 34, weight: .bold))
+                        .tracking(-0.7)
+                        .lineLimit(2)
+
+                    Text(projectHeroSubtitle(for: project))
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
                 }
             }
 
-            // Meta chips row
-            HStack(spacing: 6) {
-                if project.sessionCapturedAt != nil {
-                    projectMetaChip(title: "Session", systemImage: "clock.badge.checkmark")
+            HStack(spacing: 14) {
+                if project.isFavorite {
+                    Label("Favorite", systemImage: "star.fill")
+                        .foregroundStyle(appAccentColor)
                 }
 
-                if project.isFavorite {
-                    Button {
-                        store.toggleFavorite(project)
-                    } label: {
-                        projectMetaChip(title: "Favorite", systemImage: "star.fill", tint: favoriteAccentColor)
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Button {
-                        store.toggleFavorite(project)
-                    } label: {
-                        projectMetaChip(title: "Favorite", systemImage: "star")
-                    }
-                    .buttonStyle(.plain)
-                }
+                Label(
+                    project.lastLaunchedAt?.formatted(date: .abbreviated, time: .shortened)
+                        ?? project.updatedAt.formatted(date: .abbreviated, time: .omitted),
+                    systemImage: "clock"
+                )
+
+                Label(
+                    "\(project.apps.normalizedEntries().count) apps · \(project.urls.normalizedEntries().count) links",
+                    systemImage: "square.grid.2x2"
+                )
 
                 if let folderPath = project.folderPath.nilIfBlank {
-                    projectMetaChip(title: URL(fileURLWithPath: folderPath.expandedPath).lastPathComponent, systemImage: "folder")
+                    Label(
+                        URL(fileURLWithPath: folderPath.expandedPath).lastPathComponent,
+                        systemImage: "folder"
+                    )
+                    .lineLimit(1)
                 }
             }
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(.tertiary)
+
+            Divider()
+                .overlay(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.055))
         }
     }
 
@@ -1426,25 +1370,6 @@ struct ProjectListView: View {
         }
 
         return "Updated \(project.updatedAt.formatted(date: .abbreviated, time: .omitted))"
-    }
-
-    private func heroIconAction(icon: String, tooltip: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
-        Button(role: role, action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(role == .destructive ? Color.red.opacity(0.82) : .secondary)
-                .frame(width: 30, height: 30)
-                .background(
-                    Circle()
-                        .fill(colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.03))
-                )
-                .overlay(
-                    Circle()
-                        .stroke(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 0.5)
-                )
-        }
-        .buttonStyle(.plain)
-        .help(tooltip)
     }
 
     private func projectMetricStrip(_ project: Project) -> some View {
@@ -1481,33 +1406,86 @@ struct ProjectListView: View {
     }
 
     private func projectOverviewSection(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if project.folderPath.nilIfBlank != nil || project.sessionCapturedAt != nil || project.lastNote.nilIfBlank != nil {
-                Text("Overview")
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-            }
+        focusBrief(project)
+    }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 40) {
-                    if project.folderPath.nilIfBlank != nil || project.sessionCapturedAt != nil {
-                        workspaceOverviewColumn(project)
-                    }
-                    if project.lastNote.nilIfBlank != nil {
-                        noteOverviewColumn(project)
-                    }
-                }
+    private func focusBrief(_ project: Project) -> some View {
+        let savedCue = project.lastNote.nilIfBlank
+        let hasWorkspaceContext = !project.apps.normalizedEntries().isEmpty
+            || !project.urls.normalizedEntries().isEmpty
+            || !project.terminalCommands.normalizedEntries().isEmpty
+            || project.hasFolder
 
-                VStack(alignment: .leading, spacing: 20) {
-                    if project.folderPath.nilIfBlank != nil || project.sessionCapturedAt != nil {
-                        workspaceOverviewColumn(project)
+        return HStack(alignment: .top, spacing: 14) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(appAccentColor)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(appAccentColor.opacity(0.10)))
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Next up")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                Text(focusBriefHeadline(savedCue: savedCue, hasWorkspaceContext: hasWorkspaceContext))
+                    .font(.system(size: 17, weight: .semibold))
+
+                Text(focusBriefDetail(for: project, savedCue: savedCue, hasWorkspaceContext: hasWorkspaceContext))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(projectContextSummary(for: project))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 2)
+
+                HStack(spacing: 14) {
+                    if savedCue != nil {
+                        Button("Resume workspace") {
+                            launch(project)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(appAccentColor)
+                    } else if hasWorkspaceContext {
+                        Button("Set next cue") {
+                            revealNextCueEditor()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(appAccentColor)
+                    } else {
+                        Button("Update context") {
+                            refreshSelectedProjectFromSession()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(appAccentColor)
                     }
-                    if project.lastNote.nilIfBlank != nil {
-                        noteOverviewColumn(project)
+
+                    Button("Refresh from current session") {
+                        refreshSelectedProjectFromSession()
                     }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(appAccentColor)
                 }
+                .padding(.top, 5)
             }
         }
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(colorScheme == .dark ? Color.white.opacity(0.035) : appAccentColor.opacity(0.035))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.05), lineWidth: 0.8)
+        )
     }
 
     private func launchSetupSection(_ project: Project) -> some View {
@@ -1515,11 +1493,41 @@ struct ProjectListView: View {
         let hasLinks = !project.urls.normalizedEntries().isEmpty
         let hasCommands = !project.terminalCommands.normalizedEntries().isEmpty
 
-        return VStack(alignment: .leading, spacing: 16) {
-            Text("Launch Setup")
-                .font(.system(size: 16, weight: .semibold, design: .rounded))
+        return VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.20 * settingsStore.performanceMode.motionDurationScale)) {
+                    workspaceDetailsExpanded.toggle()
+                }
+            } label: {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(workspaceDetailsExpanded ? 90 : 0))
 
-            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Workspace")
+                        .font(.system(size: 15, weight: .semibold))
+
+                    Text(projectContextSummary(for: project))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                    Text(workspaceDetailsExpanded ? "Hide" : "Show")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Divider()
+                .overlay(Color.primary.opacity(colorScheme == .dark ? 0.075 : 0.05))
+
+            if workspaceDetailsExpanded {
+                VStack(alignment: .leading, spacing: 24) {
                 if hasApps {
                     VStack(alignment: .leading, spacing: 10) {
                         sectionEyebrow("Apps to Reopen")
@@ -1553,41 +1561,10 @@ struct ProjectListView: View {
                         }
                     }
                 }
+                }
+                .padding(.top, 8)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 4)
-    }
-
-    private func workspaceOverviewColumn(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let folderPath = project.folderPath.nilIfBlank {
-                detailLine(label: "Folder", value: folderPath)
-            }
-
-            if let created = project.sessionCapturedAt {
-                detailLine(
-                    label: "Captured from session",
-                    value: created.formatted(date: .abbreviated, time: .shortened)
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func noteOverviewColumn(_ project: Project) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Latest Note")
-                .font(.headline.weight(.semibold))
-
-            Text(notePreviewText(for: project))
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .lineLimit(3)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1596,10 +1573,10 @@ struct ProjectListView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Project Notes")
+                    Text("Next Cue")
                         .font(.title3.weight(.semibold))
 
-                    Text("A lightweight scratchpad for updates, ideas, and next steps.")
+                    Text("Leave the one thing future-you should see before reopening this work.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -1621,7 +1598,7 @@ struct ProjectListView: View {
 
             Text(project.name)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(appAccentColor)
                 .textCase(.uppercase)
 
             notionNoteEditor
@@ -1653,17 +1630,17 @@ struct ProjectListView: View {
                     scheduleNoteAutosave()
                 }
             ),
-            placeholder: "Start typing project updates, blockers, ideas, or next steps...\n\nUse markdown shortcuts like #, ##, -, - [ ], 1. and >."
+            placeholder: "What should future-you do next?\n\nKeep it short, specific, and useful."
         )
         .frame(minHeight: 420, maxHeight: .infinity)
     }
 
     private var notesSidebarBackground: some View {
         ZStack {
-            GlassSidebarBackground(material: .sidebar)
-
             Rectangle()
-                .fill(sidebarToneOverlay)
+                .fill(colorScheme == .dark ? themedDarkSurfaceColor : Color(white: 0.978))
+            Rectangle()
+                .fill(sidebarToneOverlay.opacity(colorScheme == .dark ? 0.55 : 0.7))
         }
     }
 
@@ -1725,7 +1702,7 @@ struct ProjectListView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(appAccentColor)
+                .foregroundStyle(.secondary)
                 .frame(width: 16, height: 16)
 
             Group {
@@ -1776,23 +1753,13 @@ struct ProjectListView: View {
         cardWidth: CGFloat,
         @ViewBuilder content: @escaping (Item) -> Content
     ) -> some View {
-        if showcaseIsActive, items.count > 1 {
-            AutoShowcaseStrip(
-                items: items,
-                cardWidth: cardWidth,
-                spacing: 12,
-                content: content
-            )
-            .frame(height: 104)
-        } else {
-            DraggableShowcaseStrip(
-                items: items,
-                cardWidth: cardWidth,
-                spacing: 12,
-                content: content
-            )
-            .frame(height: 104)
-        }
+        DraggableShowcaseStrip(
+            items: items,
+            cardWidth: cardWidth,
+            spacing: 12,
+            content: content
+        )
+        .frame(height: 92)
     }
 
     @ViewBuilder
@@ -1806,51 +1773,17 @@ struct ProjectListView: View {
             empty()
         } else {
             showcaseStrip(items: items, cardWidth: cardWidth, content: content)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
                 .background(
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(colorScheme == .dark ? themedDarkSurfaceColor : Color.white.opacity(0.9))
-                            
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(
-                                colorScheme == .dark
-                                    ? themedDarkSurfaceColor.opacity(0.72)
-                                    : Color.black.opacity(0.06),
-                                lineWidth: colorScheme == .dark ? 5 : 2
-                            )
-                            .blur(radius: 4)
-                            .offset(y: colorScheme == .dark ? 3 : 1)
-                            .mask(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(
-                                colorScheme == .dark
-                                    ? Color.white.opacity(0.15)
-                                    : Color.black.opacity(0.05),
-                                lineWidth: 1
-                            )
-                            .padding(1)
-                            .mask(
-                                LinearGradient(
-                                    colors: colorScheme == .dark ? [.clear, .white] : [.white, .clear],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    }
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(colorScheme == .dark ? Color.white.opacity(0.04) : Color(white: 0.975))
                 )
                 .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(
-                                colorScheme == .dark
-                                    ? themedDarkSurfaceColor.opacity(0.88)
-                                    : Color.black.opacity(0.06),
-                            lineWidth: 1
-                        )
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05), lineWidth: 1)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -1901,80 +1834,14 @@ struct ProjectListView: View {
         .padding(.vertical, 6)
     }
 
-    private func projectMetaChip(title: String, systemImage: String, tint: Color? = nil) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(tint ?? .secondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                Capsule()
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.05 : 0.04))
-            )
-    }
-
     private var primarySurfaceFill: Color {
         colorScheme == .dark
-            ? themedDarkSurfaceColor.opacity(0.84)
-            : Color.white.opacity(0.80)
+            ? themedDarkSurfaceColor
+            : Color.white
     }
 
     private var detailCardFill: Color {
-        colorScheme == .dark ? themedDarkSurfaceColor : Color(white: 0.96)
-    }
-
-    private var nestedSurfaceFill: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.025)
-            : Color.white.opacity(0.58)
-    }
-
-    private func minimalMetric(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(.system(size: 21, weight: .semibold))
-
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func detailRow(title: String, value: String, secondary: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-
-            Text(value)
-                .foregroundStyle(secondary ? .secondary : .primary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func projectAppChip(entry: String) -> some View {
-        HStack(spacing: 8) {
-            if let icon = applicationIcon(for: entry, size: 18) {
-                icon
-            } else {
-                Image(systemName: "app")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-
-            Text(projectAppDisplayName(for: entry))
-                .font(.subheadline)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            Capsule()
-                .fill(Color.primary.opacity(0.06))
-        )
+        colorScheme == .dark ? Color.white.opacity(0.04) : Color.white.opacity(0.82)
     }
 
     private var sidebarToneOverlay: Color {
@@ -2004,6 +1871,25 @@ struct ProjectListView: View {
                 .foregroundStyle(sidebarSecondaryText)
                 .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tooltip)
+    }
+
+    private func sidebarToolbarButton(
+        icon: String,
+        tooltip: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(sidebarSecondaryText)
+                .frame(width: 34, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.065 : 0.04))
+                )
         }
         .buttonStyle(.plain)
         .help(tooltip)
@@ -2051,8 +1937,7 @@ struct ProjectListView: View {
     }
 
     private func appIcon(forPath appPath: String, size: CGFloat) -> some View {
-        let icon = NSWorkspace.shared.icon(forFile: appPath)
-        icon.size = NSSize(width: size * 2, height: size * 2)
+        let icon = ApplicationIconCache.shared.image(forPath: appPath, pointSize: size)
 
         return Image(nsImage: icon)
             .resizable()
@@ -2066,8 +1951,7 @@ struct ProjectListView: View {
             return nil
         }
 
-        let icon = NSWorkspace.shared.icon(forFile: appURL.path)
-        icon.size = NSSize(width: size * 2, height: size * 2)
+        let icon = ApplicationIconCache.shared.image(forPath: appURL.path, pointSize: size)
 
         return AnyView(
             Image(nsImage: icon)
@@ -2165,13 +2049,28 @@ struct ProjectListView: View {
     }
 
     private func save(_ project: Project) {
-        if store.projects.contains(where: { $0.id == project.id }) {
-            store.update(project)
+        let isExistingProject = store.projects.contains(where: { $0.id == project.id })
+        let projectToPersist: Project
+
+        if isExistingProject {
+            projectToPersist = project
         } else {
-            store.add(project)
+            var newProject = project
+            // A newly created project is effectively the active session the user just committed,
+            // so make it the current "resume" target for widgets immediately.
+            if newProject.lastLaunchedAt == nil {
+                newProject.lastLaunchedAt = .now
+            }
+            projectToPersist = newProject
         }
 
-        selection = project.id
+        if isExistingProject {
+            store.update(projectToPersist)
+        } else {
+            store.add(projectToPersist)
+        }
+
+        selection = projectToPersist.id
         presentStoreErrorIfNeeded()
     }
 
@@ -2307,6 +2206,15 @@ struct ProjectListView: View {
         }
     }
 
+    private func revealNextCueEditor() {
+        guard selectedProject != nil else { return }
+        guard !notePanelPresented else { return }
+
+        withAnimation(.easeInOut(duration: 0.22)) {
+            notePanelPresented = true
+        }
+    }
+
     private func notePreviewText(for project: Project) -> String {
         guard let note = project.lastNote.nilIfBlank else {
             return "No note saved yet. Add a short note so future-you knows exactly where to pick back up."
@@ -2318,6 +2226,47 @@ struct ProjectListView: View {
             .filter { !$0.isEmpty }
             .prefix(4)
             .joined(separator: "\n")
+    }
+
+    private func focusBriefHeadline(savedCue: String?, hasWorkspaceContext: Bool) -> String {
+        if savedCue != nil {
+            return "Pick up where you left off."
+        }
+
+        if hasWorkspaceContext {
+            return "Your workspace is ready."
+        }
+
+        return "Create a fresh checkpoint."
+    }
+
+    private func focusBriefDetail(for project: Project, savedCue: String?, hasWorkspaceContext: Bool) -> String {
+        if let savedCue {
+            return savedCue
+                .components(separatedBy: .newlines)
+                .map { $0.trimmed }
+                .first(where: { !$0.isEmpty }) ?? "Resume the saved workspace when you are ready."
+        }
+
+        if hasWorkspaceContext {
+            return "Your apps, links, commands, and folder are saved. Add a one-line handoff so returning to this work is effortless."
+        }
+
+        return "Project Resume has no saved working context for this project yet. Refresh it from what is open on your Mac."
+    }
+
+    private func projectContextSummary(for project: Project) -> String {
+        var items: [String] = []
+        let appCount = project.apps.normalizedEntries().count
+        let linkCount = project.urls.normalizedEntries().count
+        let commandCount = project.terminalCommands.normalizedEntries().count
+
+        if appCount > 0 { items.append("\(appCount) apps") }
+        if linkCount > 0 { items.append("\(linkCount) links") }
+        if commandCount > 0 { items.append("\(commandCount) commands") }
+        if project.hasFolder { items.append("folder") }
+
+        return items.isEmpty ? "No saved context" : items.joined(separator: " · ")
     }
 
     private func format(duration: TimeInterval) -> String {
@@ -2388,7 +2337,198 @@ extension Notification.Name {
     static let projectResumeShowGuideRequested = Notification.Name("projectResumeShowGuideRequested")
     static let projectResumeRefreshProjectRequested = Notification.Name("projectResumeRefreshProjectRequested")
     static let projectResumeOpenProjectRequested = Notification.Name("projectResumeOpenProjectRequested")
+    static let projectResumeStartNotchTimerRequested = Notification.Name("projectResumeStartNotchTimerRequested")
     static let projectResumeSidebarChromeLayoutChanged = Notification.Name("projectResumeSidebarChromeLayoutChanged")
+}
+
+private struct TimerSetupSheet: View {
+    let accentColor: Color
+    let onStart: (Int) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var minutes = 25
+
+    private let presets = [5, 15, 25, 45, 60]
+
+    var body: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+
+            RadialGradient(
+                colors: [accentColor.opacity(0.20), .clear],
+                center: .top,
+                startRadius: 20,
+                endRadius: 330
+            )
+
+            VStack(spacing: 22) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Focus timer")
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+
+                        Text("Choose a rhythm, then let the notch stay out of your way.")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(Color.primary.opacity(0.06)))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                timerDial
+
+                HStack(spacing: 8) {
+                    ForEach(presets, id: \.self) { value in
+                        Button("\(value)m") {
+                            select(value)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(minutes == value ? .black : .primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(minutes == value ? accentColor : Color.primary.opacity(0.06))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .stroke(
+                                    minutes == value ? accentColor.opacity(0.9) : Color.primary.opacity(0.06),
+                                    lineWidth: 0.75
+                                )
+                        )
+                    }
+                }
+
+                VStack(spacing: 8) {
+                    Slider(
+                        value: minuteSlider,
+                        in: 1...120,
+                        step: 1,
+                        onEditingChanged: { isEditing in
+                            if !isEditing {
+                                performHaptic(.alignment)
+                            }
+                        }
+                    )
+                    .tint(accentColor)
+
+                    HStack {
+                        Text("1 minute")
+                        Spacer()
+                        Text("2 hours")
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                }
+
+                HStack(spacing: 10) {
+                    adjustmentButton(icon: "minus", delta: -5)
+                    adjustmentButton(icon: "plus", delta: 5)
+                }
+
+                Button {
+                    performHaptic(.levelChange)
+                    onStart(minutes)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer")
+                        Text("Start focus timer")
+                    }
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(accentColor)
+                    )
+                    .shadow(color: accentColor.opacity(0.25), radius: 12, y: 5)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(30)
+        }
+        .frame(width: 460, height: 540)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var timerDial: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.primary.opacity(0.07), lineWidth: 12)
+
+            Circle()
+                .trim(from: 0, to: max(0.012, CGFloat(minutes) / 120))
+                .stroke(
+                    accentColor,
+                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .shadow(color: accentColor.opacity(0.30), radius: 10)
+
+            VStack(spacing: 0) {
+                Text("\(minutes)")
+                    .font(.system(size: 54, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+
+                Text(minutes == 1 ? "minute" : "minutes")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 190, height: 190)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: minutes)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Timer duration")
+        .accessibilityValue("\(minutes) minutes")
+    }
+
+    private var minuteSlider: Binding<Double> {
+        Binding(
+            get: { Double(minutes) },
+            set: { minutes = min(max(Int($0.rounded()), 1), 120) }
+        )
+    }
+
+    private func adjustmentButton(icon: String, delta: Int) -> some View {
+        Button {
+            select(min(max(minutes + delta, 1), 120))
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func select(_ value: Int) {
+        guard value != minutes else { return }
+        minutes = value
+        performHaptic(.alignment)
+    }
+
+    private func performHaptic(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+    }
 }
 
 private struct IndexedShowcaseItem: Identifiable {
@@ -2409,7 +2549,7 @@ private struct AutoShowcaseStrip<Item: Identifiable, Content: View>: View {
             let step = cardWidth + spacing
             let contentWidth = CGFloat(items.count) * step
 
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 20.0)) { context in
                 let elapsed = context.date.timeIntervalSinceReferenceDate
                 let travel = contentWidth > proxy.size.width ? CGFloat(elapsed) * 24 : 0
                 let offset = contentWidth > 0 ? -(travel.truncatingRemainder(dividingBy: contentWidth)) : 0

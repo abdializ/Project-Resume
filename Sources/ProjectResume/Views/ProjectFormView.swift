@@ -8,6 +8,7 @@ struct ProjectFormView: View {
     @State private var availableApplications: [DiscoveredApplication] = []
     @State private var isShowingFolderOpenerPicker = false
     @State private var availableIDEApplications: [DiscoveredApplication] = []
+    @State private var workspaceDetailsExpanded = false
 
     @ObservedObject var settingsStore: AppSettingsStore
     let isVSCodeInstalled: Bool
@@ -32,8 +33,12 @@ struct ProjectFormView: View {
 
     private var subtitle: String {
         draft.sourceProjectID == nil
-            ? "Save what you need to reopen this project quickly."
+            ? "Start with a name. Everything else is optional."
             : "Update what should reopen with this project."
+    }
+
+    private var surfaceFill: Color {
+        colorScheme == .dark ? darkSurfaceColor.opacity(0.92) : Color(nsColor: .textBackgroundColor)
     }
 
     private var appAccentColor: Color {
@@ -41,160 +46,76 @@ struct ProjectFormView: View {
     }
 
     private var darkCanvasColor: Color {
-        settingsStore.accentTheme.darkModeCanvasColor
+        Color(white: 0.055)
     }
 
     private var darkSurfaceColor: Color {
-        settingsStore.accentTheme.darkModeSurfaceColor
+        Color(white: 0.09)
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(title)
-                            .font(.system(size: 30, weight: .semibold, design: .rounded))
+                VStack(alignment: .leading, spacing: 38) {
+                    headerBlock
 
-                        Text(subtitle)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.bottom, 4)
-
-                    formSection(
-                        title: "Project Basics",
-                        subtitle: "A clear name and a short reminder are enough.",
-                        systemImage: "square.text.square"
-                    ) {
+                    VStack(alignment: .leading, spacing: 18) {
                         labeledField(
-                            title: "Project name",
-                            placeholder: "Client dashboard, iOS redesign, tax prep...",
+                            title: "Name",
+                            placeholder: "What are you working on?",
                             text: $draft.name
                         )
                         labeledField(
-                            title: "Short description",
-                            placeholder: "What is this project for?",
+                            title: "A little context",
+                            placeholder: "Optional. What is this project for?",
                             text: $draft.projectDescription
                         )
-
-                        if let sessionCapturedAt = draft.sessionCapturedAt {
-                            subtleCallout("Generated from your current session on \(sessionCapturedAt.formatted(date: .abbreviated, time: .shortened)).")
-                        }
                     }
 
-                    formSection(
-                        title: "Workspace Folder",
-                        subtitle: "Choose a folder only if this project lives in one place.",
-                        systemImage: "folder"
-                    ) {
-                        labeledField(
-                            title: "Folder path",
-                            placeholder: "Choose the folder you want to reopen later",
-                            text: $draft.folderPath
-                        )
+                    if let sessionCapturedAt = draft.sessionCapturedAt {
+                        Text("Captured from your current session on \(sessionCapturedAt.formatted(date: .abbreviated, time: .shortened)).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
 
-                        HStack {
-                            Button("Choose Folder") {
-                                if let path = OpenPanelService.chooseFolder(initialPath: draft.folderPath) {
-                                    draft.folderPath = path
-                                }
+                    Divider()
+                        .overlay(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Workspace context")
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+
+                                Text(workspaceContextSummary)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.bordered)
 
                             Spacer()
-                        }
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Open this folder with")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            folderOpenerChooser
-
-                            HStack(spacing: 8) {
-                                Button("Choose Another App") {
-                                    availableIDEApplications = ApplicationCatalog.discoverInstalledApplications()
-                                    isShowingFolderOpenerPicker = true
+                            Button(workspaceDetailsExpanded ? "Hide details" : "Add details") {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    workspaceDetailsExpanded.toggle()
                                 }
-                                .buttonStyle(.bordered)
-
-                                Button("Use Finder") {
-                                    draft.folderLaunchMode = .finder
-                                }
-                                .buttonStyle(.bordered)
                             }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(appAccentColor)
                         }
 
-                        if availableIDEApplications.isEmpty {
-                            subtleCallout("No editors were detected automatically. You can still choose any app or just use Finder.")
+                        if workspaceDetailsExpanded {
+                            workspaceDetails
                         }
-                    }
-
-                    EditableStringListSection(
-                        title: "Apps to Reopen",
-                        subtitle: "Pick the apps you normally use for this project.",
-                        prompt: "App name or path",
-                        emptyMessage: "Choose apps like Xcode, Safari, Slack, or Terminal so they open with the project.",
-                        addLabel: "Add Manually",
-                        browseLabel: "Choose App",
-                        rowStyle: .application,
-                        accentColor: appAccentColor,
-                        darkSurfaceColor: darkSurfaceColor,
-                        items: $draft.apps,
-                        onBrowse: OpenPanelService.chooseApplication,
-                        onBrowseAction: {
-                            availableApplications = ApplicationCatalog.discoverInstalledApplications()
-                            isShowingApplicationPicker = true
-                        }
-                    )
-
-                    EditableStringListSection(
-                        title: "Web Links",
-                        subtitle: "Save websites you want reopened, like docs, dashboards, or tickets.",
-                        prompt: "https://example.com",
-                        emptyMessage: "Add the websites you always revisit for this project.",
-                        addLabel: "Add Link",
-                        browseLabel: nil,
-                        rowStyle: .plain,
-                        accentColor: appAccentColor,
-                        darkSurfaceColor: darkSurfaceColor,
-                        items: $draft.urls
-                    )
-
-                    EditableStringListSection(
-                        title: "Terminal Commands",
-                        subtitle: "Optional. These run in Terminal when you launch the project.",
-                        prompt: "npm run dev",
-                        emptyMessage: "Examples: npm run dev, pnpm test, swift build, git status",
-                        addLabel: "Add Command",
-                        browseLabel: nil,
-                        rowStyle: .plain,
-                        accentColor: appAccentColor,
-                        darkSurfaceColor: darkSurfaceColor,
-                        items: $draft.terminalCommands
-                    )
-
-                    formSection(
-                        title: "Last Note",
-                        subtitle: "Leave a quick note for future-you.",
-                        systemImage: "note.text"
-                    ) {
-                        textEditorWithPlaceholder(
-                            text: $draft.lastNote,
-                            placeholder: "What should you remember next time? Example: finish the settings screen and review staging deploy."
-                        )
                     }
                 }
-                .frame(maxWidth: 760, alignment: .leading)
-                .padding(28)
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.horizontal, 48)
+                .padding(.vertical, 46)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .background(colorScheme == .dark ? darkCanvasColor : Color(nsColor: .windowBackgroundColor))
             .tint(appAccentColor)
-            .navigationTitle("")
-            .toolbarBackground(.hidden, for: .automatic)
             .onAppear {
                 if availableApplications.isEmpty {
                     DispatchQueue.global(qos: .userInitiated).async {
@@ -205,21 +126,6 @@ struct ProjectFormView: View {
                             self.availableIDEApplications = ides
                         }
                     }
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        onSave(draft)
-                        dismiss()
-                    }
-                    .disabled(!draft.isValid)
                 }
             }
         }
@@ -240,9 +146,171 @@ struct ProjectFormView: View {
             idealWidth: 760,
             maxWidth: 820,
             minHeight: 540,
-            idealHeight: 620,
-            maxHeight: 700
+            idealHeight: 650,
+            maxHeight: 760
         )
+    }
+
+    private var headerBlock: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 31, weight: .semibold, design: .rounded))
+
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 12) {
+                Button("Cancel") {
+                    dismiss()
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+
+                Button("Save") {
+                    onSave(draft)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!draft.isValid)
+            }
+        }
+    }
+
+    private var workspaceDetails: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            formSection(
+                title: "Folder",
+                subtitle: "Optional. Add the main folder you want to reopen."
+            ) {
+                labeledField(
+                    title: "Folder path",
+                    placeholder: "Choose a folder to reopen later",
+                    text: $draft.folderPath
+                )
+
+                HStack(spacing: 8) {
+                    Button("Choose Folder") {
+                        if let path = OpenPanelService.chooseFolder(initialPath: draft.folderPath) {
+                            draft.folderPath = path
+                        }
+                    }
+                    .buttonStyle(.bordered)
+
+                    if !draft.folderPath.trimmed.isEmpty {
+                        Button("Clear") {
+                            draft.folderPath = ""
+                            draft.folderLaunchMode = .finder
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    Spacer()
+                }
+
+                if !draft.folderPath.trimmed.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Open folder with")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        folderOpenerChooser
+
+                        HStack(spacing: 8) {
+                            Button("Choose another app") {
+                                availableIDEApplications = ApplicationCatalog.discoverInstalledApplications()
+                                isShowingFolderOpenerPicker = true
+                            }
+                            .buttonStyle(.bordered)
+
+                            Button("Use Finder") {
+                                draft.folderLaunchMode = .finder
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+
+            EditableStringListSection(
+                title: "Apps to Reopen",
+                subtitle: "Only add the apps you want to restore with this workspace.",
+                prompt: "App name or path",
+                emptyMessage: "Keep this lightweight. Add only the apps you actually want to reopen.",
+                addLabel: "Add App",
+                browseLabel: "Choose App",
+                rowStyle: .application,
+                accentColor: appAccentColor,
+                darkSurfaceColor: darkSurfaceColor,
+                quickActionLabel: runningAppsToAdd.isEmpty ? nil : "Add Running Apps",
+                items: $draft.apps,
+                onBrowse: OpenPanelService.chooseApplication,
+                onBrowseAction: {
+                    availableApplications = ApplicationCatalog.discoverInstalledApplications()
+                    isShowingApplicationPicker = true
+                },
+                onQuickAction: appendRunningApps
+            )
+
+            EditableStringListSection(
+                title: "Web Links",
+                subtitle: "Add only the pages you want to reopen automatically.",
+                prompt: "https://example.com",
+                emptyMessage: "Docs, dashboards, tickets, or other returning context.",
+                addLabel: "Add Link",
+                browseLabel: nil,
+                rowStyle: .plain,
+                accentColor: appAccentColor,
+                darkSurfaceColor: darkSurfaceColor,
+                quickActionLabel: nil,
+                items: $draft.urls
+            )
+
+            EditableStringListSection(
+                title: "Terminal Commands",
+                subtitle: "Commands that should run when you resume this workspace.",
+                prompt: "npm run dev",
+                emptyMessage: "Examples: npm run dev, swift build, or git status.",
+                addLabel: "Add Command",
+                browseLabel: nil,
+                rowStyle: .plain,
+                accentColor: appAccentColor,
+                darkSurfaceColor: darkSurfaceColor,
+                quickActionLabel: nil,
+                items: $draft.terminalCommands
+            )
+
+            formSection(
+                title: "Next Cue",
+                subtitle: "One useful sentence for future-you."
+            ) {
+                textEditorWithPlaceholder(
+                    text: $draft.lastNote,
+                    placeholder: "What should you remember before you return?"
+                )
+            }
+
+            Toggle("Keep this project in Favorites", isOn: $draft.isFavorite)
+                .toggleStyle(.switch)
+                .font(.subheadline)
+        }
+        .padding(.top, 8)
+    }
+
+    private var workspaceContextSummary: String {
+        var items: [String] = []
+        if !draft.folderPath.trimmed.isEmpty { items.append("folder") }
+        if !draft.apps.normalizedEntries().isEmpty { items.append("\(draft.apps.normalizedEntries().count) apps") }
+        if !draft.urls.normalizedEntries().isEmpty { items.append("\(draft.urls.normalizedEntries().count) links") }
+        if !draft.terminalCommands.normalizedEntries().isEmpty { items.append("\(draft.terminalCommands.normalizedEntries().count) commands") }
+        if !draft.lastNote.trimmed.isEmpty { items.append("next cue") }
+
+        return items.isEmpty ? "Optional. Add only what helps you return to this work." : items.joined(separator: " · ")
     }
 
     private func labeledField(title: String, placeholder: String, text: Binding<String>) -> some View {
@@ -254,14 +322,14 @@ struct ProjectFormView: View {
 
             TextField(placeholder, text: text)
                 .textFieldStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(colorScheme == .dark ? darkSurfaceColor : Color(nsColor: .textBackgroundColor))
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(surfaceFill)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05), lineWidth: 1)
                         )
                 )
         }
@@ -270,48 +338,49 @@ struct ProjectFormView: View {
     private func formSection<Content: View>(
         title: String,
         subtitle: String? = nil,
-        systemImage: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 14, weight: .semibold))
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .frame(width: 24, height: 24)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title.uppercased())
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
-                content()
             }
-            .padding(.bottom, 6)
+
+            content()
         }
-        .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var runningAppsToAdd: [String] {
+        availableApplications
+            .filter(\.isRunning)
+            .map(\.path)
+            .filter { !draft.apps.contains($0) }
+    }
+
+    private func appendRunningApps() {
+        let newApps = runningAppsToAdd
+        guard !newApps.isEmpty else { return }
+        draft.apps.append(contentsOf: newApps)
     }
 
     private func subtleCallout(_ text: String) -> some View {
         Text(text)
             .font(.caption)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(colorScheme == .dark ? darkSurfaceColor.opacity(0.72) : Color.primary.opacity(0.04))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(colorScheme == .dark ? darkSurfaceColor.opacity(0.72) : Color.primary.opacity(0.035))
             )
     }
 
@@ -319,14 +388,14 @@ struct ProjectFormView: View {
         ZStack(alignment: .topLeading) {
             TextEditor(text: text)
                 .font(.body)
-                .padding(8)
-                .frame(minHeight: 120)
+                .padding(10)
+                .frame(minHeight: 132)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(colorScheme == .dark ? darkSurfaceColor : Color(nsColor: .textBackgroundColor))
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(surfaceFill)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05), lineWidth: 1)
                         )
                 )
 
